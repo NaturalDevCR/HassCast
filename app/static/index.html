@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HassCast</title>
+    <link href="style.css" rel="stylesheet" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand"><span id="logo"></span>HassCast</div>
+        <nav></nav>
+        <button
+          id="theme"
+          class="icon"
+          aria-label="Cambiar tema"
+          title="Cambiar tema"
+        ></button>
+      </div>
+    </header>
+    <main><p>Conectando con HassCast…</p></main>
+    <dialog id="modal"></dialog>
+    <dialog id="preview"></dialog>
+    <div id="toast" role="status" hidden></div>
+    <input
+      type="file"
+      multiple
+      accept="image/jpeg,image/png,image/webp"
+      hidden
+      id="files"
+    />
+  </body>
+</html>

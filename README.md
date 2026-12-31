@@ -1,0 +1,42 @@
+# HassCast
+
+Cartelería digital local con Google Cast para Home Assistant OS. Administra imágenes y playlists desde un panel Ingress en español y elige uno o varios televisores. Cada pantalla admite una lista independiente o una presentación compartida.
+
+[Agregar repositorio a Home Assistant](https://my.home-assistant.io/redirect/supervisor_addon/?repository_url=https%3A%2F%2Fgithub.com%2FNaturalDevCR%2FHassCast)
+
+![Panel inicial de HassCast](docs/panel.png)
+
+## Instalar
+
+1. Configura [Google Cast](https://www.home-assistant.io/integrations/cast/) en Home Assistant.
+2. Abre **Ajustes → Aplicaciones → Tienda de aplicaciones → ⋮ → Repositorios**. Agrega `https://github.com/NaturalDevCR/HassCast`.
+3. Busca HassCast, instala, inicia la app y activa **Mostrar en la barra lateral**. La instalación compila el contenedor localmente y requiere Internet. Se admiten amd64 y aarch64.
+4. Sigue la [guía de uso, red y actualización](app/DOCS.md). En la primera ejecución no hay pantallas asociadas.
+
+## Funcionamiento
+
+El backend Python usa aiohttp, SQLite y Pillow. El panel HTML, CSS y JavaScript se comunica por HTTP y WebSocket a través de [Ingress](https://contributors.home-assistant.io/apps/guides/ingress/). La app usa la [API de Home Assistant mediante Supervisor](https://contributors.home-assistant.io/apps/guides/communication/) para consultar las entidades Cast y llamar a las acciones del reproductor. El permiso de Supervisor de nivel predeterminado permite consultar la IP local. Los iconos de [Lucide](https://lucide.dev/) están incluidos con su [licencia](app/LUCIDE-LICENSE).
+
+Se usa el receptor integrado de Cast con JPEG, un [formato compatible](https://developers.google.com/cast/docs/media). Cada cambio solicita la siguiente imagen mediante media_player.play_media, sin enviar una parada intermedia. Así se aprovecha el descubrimiento y la conexión que ya gestiona Home Assistant. Una conexión directa con PyChromecast exigiría gestionar de nuevo el descubrimiento y el ciclo de conexión, y no eliminaría las limitaciones del receptor. El servicio de imágenes utiliza una IP LAN para evitar problemas de DNS de los televisores.
+
+El reloj central calcula la imagen actual sin acumular el tiempo de respuesta de cada TV. Cada envío se procesa por separado. Cast puede mostrar transiciones negras, logos o carga, limitar la resolución, cerrar sesiones o introducir desfases. No se garantiza sincronización de fotogramas ni reproducción continua durante horas sin pruebas físicas. El funcionamiento de HassCast es local y no usa servicios de pago. El receptor de Google puede necesitar acceso a Internet. Los intervalos cortos incrementan los cambios de estado en el historial de Home Assistant.
+
+## Alcance
+
+La versión inicial incluye gestión de imágenes y categorías, listas en bucle, vista previa, asignación individual y múltiple, grupos, controles y recuperación básica de desconexiones. La programación semanal, reproducción temporal, encendido y apagado, diagnóstico prolongado e integración de entidades y acciones para automatizaciones quedan para fases posteriores. El motor está separado del adaptador Cast mediante la interfaz Player.
+
+## Desarrollo
+
+Con Python 3.13 y Docker, desde la raíz del repositorio ejecuta
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r app/requirements.txt pytest pytest-asyncio pytest-aiohttp playwright ruff
+playwright install chromium
+pytest -q
+ruff check app tests
+docker build -t hasscast:local app
+```
+
+Las pruebas usan receptores simulados. Con Chrome instalado puedes ejecutar `CHROME_CHANNEL=chrome pytest -q` en lugar de instalar Chromium. La app real requiere Supervisor. El servidor Ingress solo admite la dirección interna de Supervisor. La API de control no se publica en el puerto de imágenes.

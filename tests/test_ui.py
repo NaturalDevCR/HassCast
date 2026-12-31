@@ -1,0 +1,79 @@
+import os
+
+import pytest
+from library import Library
+from playback import Engine
+from server import management
+from test_hasscast import FakeCast, picture
+
+playwright = pytest.importorskip("playwright.async_api")
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+async def test_interface(tmp_path, width, aiohttp_server):
+    engine = Engine(Library(tmp_path / "ui.db"), FakeCast())
+    await engine.discover()
+    server = await aiohttp_server(management(engine, "127.0.0.1"))
+    async with playwright.async_playwright() as pw:
+        browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL"))
+        page = await browser.new_page(viewport={"width": width, "height": 860})
+        page.set_default_timeout(3500)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(str(server.make_url("/")))
+
+        async def press(name):
+            await page.get_by_role("button", name=name, exact=True).first.click()
+
+        async def snap(title):
+            await page.screenshot(
+                path=tmp_path / f"{title}-{width}.png", full_page=True
+            )
+            assert await page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            )
+
+        await page.locator(".welcome").wait_for()
+        await snap("inicio")
+        await press("Biblioteca")
+        await page.locator("#files").set_input_files(
+            [
+                dict(name=f"Slide{i}.png", mimeType="image/png", buffer=picture())
+                for i in [1, 2]
+            ]
+        )
+        await page.locator(".photo").nth(1).wait_for()
+        await press("Playlists")
+        await press("Nueva playlist")
+        await page.locator("[name=name]").fill("Presentación")
+        for i in range(2):
+            await page.locator("[data-add]").nth(i).click()
+        await press("Subir")
+        await press("Guardar")
+        await page.locator("#modal").wait_for(state="hidden")
+        await press("Pantallas")
+        await press("Elegir pantallas")
+        await page.locator("#common").select_option(label="Presentación")
+        for check in await page.locator("[data-e]").all():
+            await check.check()
+        await snap("asignar")
+        await press("Guardar selección")
+        await page.locator("#modal").wait_for(state="hidden")
+        assert len(engine.lib.config["screens"]) == 2 and not engine.player.calls
+        assert all(row["playlist"] for row in engine.lib.config["screens"].values())
+        await press("Resumen")
+        await snap("resumen")
+        await press("Controlar selección")
+        for check in await page.locator("[name=target]").all():
+            await check.check()
+        await press("Aplicar")
+        await page.locator("#modal").wait_for(state="hidden")
+        await press("Pausar")
+        await press("Reanudar")
+        await press("Siguiente")
+        await press("Detener")
+        await page.locator("[aria-label=Reproducir]").wait_for()
+        assert len(engine.sessions) == 1
+        assert not errors
+        await browser.close()
+    engine.lib.db.close()
