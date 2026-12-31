@@ -148,7 +148,7 @@ function card([e, s]) {
       : "Estimada";
   return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
  <div class="display">${id ? img(id) : icon("monitor")}<span>${st.mode === "stopped" ? (id ? "Vista previa" : "Sin contenido") : st.mode === "paused" ? "En pausa" : detail}</span></div>
- <div class="row"><div><b>${esc(p?.name || "Sin playlist")}</b><small>${esc(data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
+ <div class="row"><div><b>${esc(st.temporary ? "Imagen temporal" : p?.name || "Sin playlist")}</b><small>${esc(data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
  ${st.rule && data.rules[st.rule] ? `<small>Horario · ${esc(data.rules[st.rule].name)}</small>` : ""}
  ${data.automatic && data.holds.includes(e) ? "<small>Programación suspendida para esta pantalla</small>" : ""}
  ${data.automatic && val(data.rules).some((r) => r.targets.includes(e)) ? btn("follow", "calendar-days", "Volver al horario", e, "ghost") : ""}

@@ -1,0 +1,81 @@
+play_playlist:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+  fields:
+    playlist:
+      required: true
+      selector:
+        text:
+
+stop:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+pause:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+resume:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+next:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+previous:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+restart:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+show_image:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+  fields:
+    image:
+      required: true
+      selector:
+        text:
+    duration:
+      default: 60
+      selector:
+        number:
+          min: 5
+          max: 86400
+          mode: box
+          unit_of_measurement: s
+
+resume_schedule:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+sync_group:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+catalog:
+  response:
+    optional: false

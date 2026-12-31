@@ -1,0 +1,82 @@
+{
+  "services": {
+    "play_playlist": {
+      "name": "Play playlist",
+      "description": "Start and assign a playlist on one or more screens.",
+      "fields": {
+        "playlist": {
+          "name": "Playlist",
+          "description": "Unique playlist name or ID."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop",
+      "description": "Stop HassCast and suspend active scheduling for the selected screens."
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Freeze the presentation on the current image."
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "Resume a paused presentation."
+    },
+    "next": {
+      "name": "Next image",
+      "description": "Advance to the next image."
+    },
+    "previous": {
+      "name": "Previous image",
+      "description": "Go to the previous image."
+    },
+    "restart": {
+      "name": "Restart presentation",
+      "description": "Go back to the first image."
+    },
+    "show_image": {
+      "name": "Show temporary image",
+      "description": "Show an image, then return to the previous presentation or the current schedule.",
+      "fields": {
+        "image": {
+          "name": "Image",
+          "description": "Unique image name or ID."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Display time in seconds."
+        }
+      }
+    },
+    "resume_schedule": {
+      "name": "Resume schedule",
+      "description": "Return to the active schedule. Stop if there is no matching rule."
+    },
+    "sync_group": {
+      "name": "Synchronize screens",
+      "description": "Align screens playing the same playlist with the first entity in alphabetical order."
+    },
+    "catalog": {
+      "name": "Get catalog",
+      "description": "Return image and playlist names and identifiers. Administrators only."
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "HassCast",
+        "description": "Connect the local HassCast app for automations. Setup does not start playback."
+      },
+      "confirm": {
+        "title": "HassCast",
+        "description": "Connect the local HassCast app for automations. Setup does not start playback."
+      }
+    },
+    "abort": {
+      "already_configured": "HassCast is already configured."
+    },
+    "error": {
+      "cannot_connect": "Start or update the HassCast app in Supervisor, then retry."
+    }
+  }
+}

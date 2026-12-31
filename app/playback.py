@@ -100,6 +100,7 @@ class Engine:
         self.monotonic = time.monotonic
         self.devices = {}
         self.sessions = {}
+        self.temporary = {}
         self.tickets = {}
         self.last = {}
         self.errors = {}
@@ -180,6 +181,7 @@ class Engine:
                 if session
                 else "stopped",
                 image=item,
+                temporary=e in self.temporary,
                 playlist=session.playlist["id"] if session else None,
                 rule=session.window.rule if session and session.window else None,
                 retries=self.failures.get(e, 0),
@@ -218,6 +220,7 @@ class Engine:
         self.errors[e] = f"{message} Nuevo intento en {delay} s."
 
     def expire(self, e):
+        self.temporary.pop(e, None)
         self.sessions.pop(e, None)
         self.last.pop(e, None)
         self.tickets = {u: t for u, t in self.tickets.items() if t.entity != e}
@@ -243,6 +246,13 @@ class Engine:
         if holds != set(cfg["holds"]):
             self.lib.save(holds=sorted(holds))
 
+    def set_automatic(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("Estado no válido.")
+        if enabled and not self.zone:
+            raise ValueError("No se pudo verificar la zona horaria de Home Assistant.")
+        self.lib.save(automatic=enabled)
+
     async def control(self, d):
         targets = list(dict.fromkeys(d["targets"]))
         cfg = self.lib.config
@@ -251,11 +261,36 @@ class Engine:
         action = d["command"]
         if not targets or any(e not in screens for e in targets):
             raise ValueError("Selecciona una pantalla configurada.")
-        if action == "play":
+        if action == "select":
+            pid = d["playlist"]
+            if pid not in lists:
+                raise ValueError("Playlist desconocida.")
+            for e in targets:
+                screens[e] = {**screens[e], "playlist": pid}
+            self.lib.save(screens=screens)
+            return
+        if action == "suspend":
+            self.hold(targets, True)
+            for e in targets:
+                if e in self.sessions and self.sessions[e].window:
+                    await self.stop(e)
+            return
+        if action in ("play", "image"):
             if not self.base:
                 raise ValueError("Configura la IP local de Home Assistant.")
             if any(e not in self.devices for e in targets):
                 raise ValueError("Actualiza los dispositivos Cast.")
+        if action == "image":
+            duration = d["duration"]
+            if (
+                d["image"] not in self.lib.images
+                or type(duration) is not int
+                or not 5 <= duration <= 86400
+            ):
+                raise ValueError(
+                    "Elige una imagen existente y entre 5 y 86400 segundos."
+                )
+        elif action == "play":
             for e in targets:
                 pid = d.get("playlist") or screens[e]["playlist"]
                 if pid not in lists:
@@ -272,6 +307,8 @@ class Engine:
         ):
             raise ValueError("Inicia la reproducción en las pantallas seleccionadas.")
         if action == "sync":
+            if any(e in self.temporary for e in targets):
+                raise ValueError("No se pueden sincronizar imágenes temporales.")
             leader = self.sessions[targets[0]]
             if len(targets) < 2 or any(
                 self.sessions[e].playlist["id"] != leader.playlist["id"]
@@ -287,7 +324,26 @@ class Engine:
         for e in targets:
             self.clear_retry(e)
             self.blocked.pop(e, None)
-            if action == "play":
+            if action in ("play", "stop", "auto"):
+                self.temporary.pop(e, None)
+            if action == "image":
+                previous = (
+                    self.temporary[e][1]
+                    if e in self.temporary
+                    else self.sessions.get(e)
+                )
+                self.temporary[e] = (now + duration, previous)
+                self.sessions[e] = Timeline(
+                    {
+                        "id": None,
+                        "shuffle": False,
+                        "duration": duration,
+                        "items": [{"id": d["image"], "duration": duration}],
+                    },
+                    now,
+                )
+                self.last.pop(e, None)
+            elif action == "play":
                 pid = screens[e]["playlist"]
                 session = Timeline(lists[pid], now, orders.get(pid, []))
                 orders[pid] = session.order
@@ -329,6 +385,22 @@ class Engine:
         self.expire(e)
 
     async def reconcile(self, e, follow=False):
+        if e in self.temporary:
+            end, previous = self.temporary[e]
+            if self.monotonic() < end:
+                return
+            self.temporary.pop(e)
+            self.clear_retry(e)
+            if previous and not previous.window:
+                latest = self.lib.config["lists"].get(previous.playlist["id"])
+                if latest:
+                    self.sessions[e] = (
+                        previous
+                        if previous.playlist is latest
+                        else Timeline(latest, self.monotonic())
+                    )
+                    return
+            follow = True
         window = self.planned(e)
         session = self.sessions.get(e)
         if session and not session.window and not follow:
@@ -398,6 +470,8 @@ class Engine:
             state = await self.refresh(e)
             if self.sessions.get(e) is not session:
                 return
+            if e in self.temporary and self.monotonic() >= self.temporary[e][0]:
+                return
             if session.window and session.window != self.planned(e):
                 return
             now = self.monotonic()
@@ -434,14 +508,14 @@ class Engine:
             item = session.current(now)[1]
             revision = self.lib.images[item]["rev"]
             quality = self.lib.config["screens"][e]["quality"]
-            if session.window and (
+            if (session.window or e in self.temporary) and (
                 e not in self.leases
                 or not self.leases[e].startswith(self.base + "/cast/")
             ):
                 prefix = f"{self.base}/cast/{secrets.token_urlsafe(18)}-"
                 self.lib.lease(e, prefix)
                 self.leases[e] = prefix
-            if not session.window and e in self.leases:
+            if not session.window and e not in self.temporary and e in self.leases:
                 self.lib.lease(e)
                 del self.leases[e]
             prefix = self.leases.get(e, f"{self.base}/cast/")

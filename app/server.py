@@ -2,9 +2,11 @@ import asyncio
 import contextlib
 import json
 import os
+import secrets
 import time
 from pathlib import Path
 
+import bridge
 from aiohttp import ClientSession, ClientTimeout, web
 from cast import HomeAssistant, private_host
 from library import Library, label, render
@@ -15,9 +17,9 @@ STATIC = Path(__file__).parent / "static"
 MAX = 20 * 1024 * 1024
 
 
-def management(engine, trusted="172.30.32.2"):
+def management(engine, trusted="172.30.32.2", mutex=None):
     lib = engine.lib
-    mutex = asyncio.Lock()
+    mutex = mutex or asyncio.Lock()
     processing = asyncio.Semaphore(1)
 
     @web.middleware
@@ -100,13 +102,7 @@ def management(engine, trusted="172.30.32.2"):
             if action == "discover":
                 await engine.discover()
             elif action == "automatic":
-                if type(d["enabled"]) is not bool:
-                    raise ValueError("Estado no válido.")
-                if d["enabled"] and not engine.zone:
-                    raise ValueError(
-                        "No se pudo verificar la zona horaria de Home Assistant."
-                    )
-                lib.save(automatic=d["enabled"])
+                engine.set_automatic(d["enabled"])
             elif action in ("rule", "toggle_rule", "delete_rule"):
                 rules = cfg["rules"].copy()
                 if action == "rule":
@@ -125,6 +121,12 @@ def management(engine, trusted="172.30.32.2"):
                     raise ValueError("Puerto no válido.")
                 lib.save(host=private_host(d["host"]), port=port)
             elif action in ("edit_image", "delete_image"):
+                if action == "delete_image" and any(
+                    e in engine.sessions
+                    and engine.sessions[e].playlist["items"][0]["id"] == i
+                    for e in engine.temporary
+                ):
+                    raise ValueError("Esta imagen se está mostrando temporalmente.")
                 lib.edit(d)
             elif action == "playlist":
                 if i and i not in lists:
@@ -147,7 +149,9 @@ def management(engine, trusted="172.30.32.2"):
                     raise ValueError(
                         "Retira la playlist de los horarios antes de eliminarla."
                     )
-                if any(t.playlist["id"] == i for t in engine.sessions.values()):
+                if any(t.playlist["id"] == i for t in engine.sessions.values()) or any(
+                    t and t.playlist["id"] == i for _, t in engine.temporary.values()
+                ):
                     raise ValueError("Detén esta playlist antes de eliminarla.")
                 del lists[i]
                 screens = {
@@ -247,7 +251,13 @@ async def main():
     ) as http:
         engine = Engine(lib, HomeAssistant(http))
         runners = []
-        for app, port in [(management(engine), 8099), (receiver(engine), 8786)]:
+        mutex = asyncio.Lock()
+        key = secrets.token_urlsafe(32)
+        for app, port in [
+            (management(engine, mutex=mutex), 8099),
+            (receiver(engine), 8786),
+            (bridge.integration(engine, mutex, key), bridge.PORT),
+        ]:
             runner = web.AppRunner(app, access_log=None)
             await runner.setup()
             await web.TCPSite(runner, "0.0.0.0", port).start()
@@ -257,6 +267,7 @@ async def main():
         try:
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(engine.run())
+                tasks.create_task(bridge.announce(engine.player, key))
                 while True:
                     await asyncio.sleep(180)
                     await engine.discover()

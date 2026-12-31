@@ -36,6 +36,10 @@ Para editar una franja pulsa su bloque en el calendario. También puedes pausar,
 - **Cast inactivo** describe la sesión Cast y no permite saber si el TV muestra otra entrada. **Estimada** refleja el reloj local. **Descarga solicitada** significa que se recibió una petición del JPEG. **Confirmada por Cast** requiere que Home Assistant informe de la URL esperada y de reproducción o pausa. Ninguna señal comprueba el panel físico.
 - Las presentaciones manuales no se reinician automáticamente al arrancar la app. La recuperación de las sesiones programadas depende del interruptor general, los horarios habilitados y las excepciones manuales.
 
+## Integración con Home Assistant
+
+Para usar las entidades de HassCast y sus acciones en automatizaciones, descarga también la integración desde HACS o Marketplace como repositorio personalizado. Consulta la [guía de instalación y ejemplos](https://github.com/NaturalDevCR/HassCast/blob/main/docs/integracion.md). Instalar la integración no asocia televisores ni inicia reproducciones.
+
 ## Actualizaciones
 
 Haz una copia de seguridad de la app antes de actualizar. En la tienda de aplicaciones busca actualizaciones y abre la ficha de HassCast para actualizar. El catálogo se guarda en /data/hasscast.db. Desinstalar la app puede borrar estos datos.

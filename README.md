@@ -13,6 +13,12 @@ Cartelería digital local con Google Cast para Home Assistant OS. Administra im�
 3. Busca HassCast, instala, inicia la app y activa **Mostrar en la barra lateral**. La instalación compila el contenedor localmente y requiere Internet. Se admiten amd64 y aarch64.
 4. Sigue la [guía de uso, red y actualización](app/DOCS.md). En la primera ejecución no hay pantallas asociadas.
 
+## Integración para automatizaciones
+
+En HACS o Marketplace agrega este mismo repositorio como **Integración** y descarga HassCast. En **Ajustes → Dispositivos y servicios** confirma la integración descubierta o añade HassCast. Se requieren Home Assistant Core 2026.12 o posterior y la app HassCast 0.3.0 o posterior en Home Assistant OS.
+
+[Instalación, entidades, acciones y ejemplos de automatización](docs/integracion.md)
+
 ## Funcionamiento
 
 El backend Python usa aiohttp, SQLite y Pillow. El panel HTML, CSS y JavaScript se comunica por HTTP y WebSocket a través de [Ingress](https://contributors.home-assistant.io/apps/guides/ingress/). La app usa la [API de Home Assistant mediante Supervisor](https://contributors.home-assistant.io/apps/guides/communication/) para consultar las entidades Cast y llamar a las acciones del reproductor. El permiso de Supervisor de nivel predeterminado permite consultar la IP local. Los iconos de [Lucide](https://lucide.dev/) están incluidos con su [licencia](app/LUCIDE-LICENSE).
@@ -27,7 +33,7 @@ HassCast incluye biblioteca y categorías, listas en bucle, vista previa, grupos
 
 ![Calendario de ejemplo con receptores simulados](docs/agenda.png)
 
-La reproducción temporal, el encendido y apagado y la integración de entidades y acciones para automatizaciones quedan para versiones posteriores. El motor está separado del adaptador Cast mediante la interfaz Player.
+La integración incluye avisos temporales con retorno a la presentación. El control de la alimentación de los televisores queda para otra versión. El motor está separado del adaptador Cast mediante la interfaz Player.
 
 ## Desarrollo
 
@@ -39,8 +45,11 @@ python3 -m venv .venv
 pip install -r app/requirements.txt pytest pytest-asyncio pytest-aiohttp playwright ruff
 playwright install chromium
 pytest -q
-ruff check app tests
+ruff check app custom_components tests
+tests/core_smoke.sh
 docker build -t hasscast:local app
 ```
 
 Las pruebas usan receptores simulados. Con Chrome instalado puedes ejecutar `CHROME_CHANNEL=chrome pytest -q` en lugar de instalar Chromium. La app real requiere Supervisor. El servidor Ingress solo admite la dirección interna de Supervisor. La API de control no se publica en el puerto de imágenes.
+
+La prueba de Core arranca Home Assistant 2026.12.3 en un contenedor aislado sin red externa. Simula el descubrimiento de Supervisor y los receptores Cast, y usa la API HTTP de la app y los servicios reales de Core.

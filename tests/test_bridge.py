@@ -1,0 +1,143 @@
+import asyncio
+from unittest.mock import AsyncMock
+
+import pytest
+from bridge import announce, integration
+from library import Library
+from playback import Engine
+from test_hasscast import A, B, FakeCast, prepare
+from test_schedule import at, rule
+
+KEY = "private-test-key"
+HEADERS = {"Authorization": "Bearer " + KEY}
+
+
+@pytest.fixture
+async def linked(tmp_path, aiohttp_client):
+    engine = Engine(Library(tmp_path / "bridge.db"), FakeCast())
+    await engine.discover()
+    await prepare(engine, aiohttp_client)
+    client = await aiohttp_client(integration(engine, asyncio.Lock(), KEY))
+    now = [at("28T08:00")]
+    engine.monotonic = lambda: now[0]
+    engine.clock = lambda: now[0]
+    yield engine, client, now
+    engine.lib.db.close()
+
+
+async def test_discovery():
+    api = AsyncMock()
+    api.api.return_value = {"data": {"hostname": "test-hasscast"}}
+    await announce(api, KEY)
+    api.api.assert_awaited_with(
+        "discovery",
+        {"service": "hasscast", "config": {"host": "test-hasscast", "token": KEY}},
+    )
+
+
+async def test_bridge_permissions(linked):
+    engine, client, _ = linked
+    assert (await client.get("/state")).status == 401
+    assert (
+        await client.post("/control", json={"command": "play", "targets": [A]})
+    ).status == 401
+    assert (
+        await client.get("/state", headers={"Authorization": "Bearer wrong"})
+    ).status == 401
+    state = await (await client.get("/state", headers=HEADERS)).json()
+    assert "base" not in state and KEY not in str(state)
+    assert set(state["screens"]) == {A, B}
+    for data in (
+        {"command": "delete_image", "targets": [A]},
+        {"command": "play", "targets": ["media_player.other"]},
+        {"command": "play", "targets": []},
+        {"command": "image", "targets": [A], "image": "unknown", "duration": 60},
+    ):
+        assert (await client.post("/control", headers=HEADERS, json=data)).status == 400
+    assert not engine.player.calls
+
+
+async def test_select_does_not_play(linked):
+    engine, client, _ = linked
+    pid = next(iter(engine.lib.config["lists"]))
+    res = await client.post(
+        "/control",
+        headers=HEADERS,
+        json={"command": "select", "playlist": pid, "targets": [A, B]},
+    )
+    assert res.status == 200 and (await res.json())["screens"][B]["playlist"] == pid
+    assert not engine.player.calls
+
+
+async def test_show_image_interrupts_once_and_restores_manual(linked):
+    engine, client, now = linked
+    await engine.control({"command": "play", "targets": [A]})
+    await engine.control({"command": "pause", "targets": [A]})
+    prior = engine.sessions[A]
+    i = list(engine.lib.images)[1]
+    for target in (A, B):
+        r = await client.post(
+            "/control",
+            headers=HEADERS,
+            json={"command": "image", "targets": [target], "image": i, "duration": 8},
+        )
+        assert (await r.json())["status"][target]["temporary"]
+    now[0] += 9
+    await engine.tick(A)
+    await engine.tick(B)
+    assert engine.sessions[A] is prior and prior.paused
+    assert B not in engine.sessions and not engine.temporary
+    assert engine.player.calls[-1] == (B, "stop")
+
+
+async def test_show_image_returns_to_current_schedule(linked):
+    engine, client, now = linked
+    p, q = engine.lib.config["lists"]
+    engine.lib.save(
+        automatic=True,
+        rules={
+            "r": rule(playlist=p),
+            "event": rule("event", playlist=q, start="08:01", priority=10),
+        },
+    )
+    await engine.tick(A)
+    assert engine.sessions[A].playlist["id"] == p
+    await engine.control(
+        {
+            "command": "image",
+            "targets": [A],
+            "image": next(iter(engine.lib.images)),
+            "duration": 90,
+        }
+    )
+    now[0] += 62
+    await engine.tick(A)
+    assert engine.snapshot()["status"][A]["temporary"]
+    now[0] += 29
+    await engine.tick(A)
+    assert engine.sessions[A].playlist["id"] == q
+    assert engine.sessions[A].window.rule == "event"
+    await engine.control({"command": "suspend", "targets": [A]})
+    await engine.tick(A)
+    assert A not in engine.sessions and A in engine.lib.config["holds"]
+
+
+async def test_stop_cancels_return(linked):
+    engine, client, now = linked
+    await engine.control({"command": "play", "targets": [A]})
+    await engine.control(
+        {
+            "command": "image",
+            "targets": [A],
+            "image": next(iter(engine.lib.images)),
+            "duration": 30,
+        }
+    )
+    await engine.control({"command": "stop", "targets": [A]})
+    now[0] += 60
+    await engine.tick(A)
+    assert (
+        not engine.sessions
+        and not engine.temporary
+        and engine.player.calls[-1] == (A, "stop")
+    )

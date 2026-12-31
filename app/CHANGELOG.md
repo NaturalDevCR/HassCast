@@ -1,3 +1,10 @@
+## 0.3.0
+
+- Integración personalizada instalable mediante el repositorio de HACS o Marketplace y configurable desde Home Assistant.
+- Descubrimiento por Supervisor y conexión interna autenticada.
+- Cinco entidades generales y cinco por pantalla configurada.
+- Once acciones para automatizaciones, con sincronización de grupo y avisos temporales con retorno a la presentación.
+
 ## 0.2.0
 
 - Calendario semanal con fechas específicas, franjas nocturnas, prioridades, selección múltiple y playlists predeterminadas por pantalla.

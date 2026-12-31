@@ -1,0 +1,82 @@
+{
+  "services": {
+    "play_playlist": {
+      "name": "Reproducir playlist",
+      "description": "Inicia una playlist en una o varias pantallas y guarda la asignación.",
+      "fields": {
+        "playlist": {
+          "name": "Playlist",
+          "description": "Nombre único o ID de la playlist."
+        }
+      }
+    },
+    "stop": {
+      "name": "Detener",
+      "description": "Detiene HassCast en los destinos y suspende sus horarios si la programación está activa."
+    },
+    "pause": {
+      "name": "Pausar",
+      "description": "Congela la presentación en la imagen actual."
+    },
+    "resume": {
+      "name": "Reanudar",
+      "description": "Continúa una presentación en pausa."
+    },
+    "next": {
+      "name": "Imagen siguiente",
+      "description": "Avanza a la imagen siguiente."
+    },
+    "previous": {
+      "name": "Imagen anterior",
+      "description": "Vuelve a la imagen anterior."
+    },
+    "restart": {
+      "name": "Reiniciar presentación",
+      "description": "Vuelve al inicio de la playlist."
+    },
+    "show_image": {
+      "name": "Mostrar imagen temporal",
+      "description": "Muestra una imagen y después vuelve a la presentación anterior o a la agenda vigente.",
+      "fields": {
+        "image": {
+          "name": "Imagen",
+          "description": "Nombre único o ID de la imagen."
+        },
+        "duration": {
+          "name": "Duración",
+          "description": "Segundos de visualización."
+        }
+      }
+    },
+    "resume_schedule": {
+      "name": "Volver al horario",
+      "description": "Retoma la programación general activa. Sin horario aplicable detiene la presentación."
+    },
+    "sync_group": {
+      "name": "Sincronizar pantallas",
+      "description": "Alinea pantallas que reproducen la misma playlist con la primera entidad en orden alfabético."
+    },
+    "catalog": {
+      "name": "Consultar catálogo",
+      "description": "Devuelve los nombres e identificadores de imágenes y playlists. Solo para administradores."
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "HassCast",
+        "description": "Conecta la app HassCast local para controlar tus pantallas desde automatizaciones. La conexión no inicia la reproducción."
+      },
+      "confirm": {
+        "title": "HassCast",
+        "description": "Conecta la app HassCast local para controlar tus pantallas desde automatizaciones. La conexión no inicia la reproducción."
+      }
+    },
+    "abort": {
+      "already_configured": "HassCast ya está configurado."
+    },
+    "error": {
+      "cannot_connect": "Inicia o actualiza la app HassCast en Supervisor y vuelve a intentarlo."
+    }
+  }
+}

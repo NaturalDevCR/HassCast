@@ -1,5 +1,5 @@
 name: HassCast
-version: "0.2.0"
+version: "0.3.0"
 slug: hasscast
 description: Cartelería digital local con imágenes, playlists y Google Cast
 url: https://github.com/NaturalDevCR/HassCast
@@ -14,6 +14,7 @@ panel_title: HassCast
 homeassistant_api: true
 hassio_api: true
 hassio_role: default
+discovery: [hasscast]
 ports:
   8786/tcp: 8786
 ports_description:
