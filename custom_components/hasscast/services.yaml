@@ -79,3 +79,15 @@ sync_group:
 catalog:
   response:
     optional: false
+
+countdown:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+end_countdown:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player

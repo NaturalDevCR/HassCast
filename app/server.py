@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import bridge
+import countdown
 from aiohttp import ClientSession, ClientTimeout, web
 from cast import HomeAssistant, private_host
 from library import Library, label, render
@@ -48,6 +49,69 @@ def management(engine, trusted="172.30.32.2", mutex=None):
     async def state(request):
         return web.json_response(engine.snapshot())
 
+    async def history(request):
+        q = request.query
+        return web.json_response(
+            lib.history.query(
+                q.get("screen", ""), q.get("kind", ""), q.get("before", 0)
+            )
+        )
+
+    async def zones(request):
+        return web.json_response(countdown.ZONES)
+
+    previews = asyncio.Semaphore(3)
+
+    async def preview(request):
+        socket = web.WebSocketResponse(heartbeat=20, max_msg_size=4096, compress=False)
+        await socket.prepare(request)
+        try:
+            data = await socket.receive_json(timeout=10)
+            config = countdown.settings(data, lib.images)
+            event = countdown.target(config, engine.zone, engine.clock())
+            if previews.locked():
+                raise ValueError("Hay tres vistas previas abiertas.")
+            async with previews:
+                scene = await asyncio.to_thread(
+                    countdown.Scene, config, event, engine.background(config)
+                )
+                await socket.send_json(event)
+                start = time.monotonic()
+
+                async def animate():
+                    while not socket.closed:
+                        tick = time.monotonic()
+                        wall = (
+                            event["midnight"] - 13 + (tick - start) % 22
+                            if data.get("demo")
+                            else engine.clock()
+                        )
+                        await socket.send_bytes(
+                            await asyncio.to_thread(scene.jpeg, wall)
+                        )
+                        await asyncio.sleep(max(0, 1 / 10 - (time.monotonic() - tick)))
+
+                task = asyncio.create_task(animate())
+                task.add_done_callback(lambda _: asyncio.create_task(socket.close()))
+                try:
+                    async for _ in socket:
+                        break
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+        except (TimeoutError, TypeError, KeyError, AttributeError, ValueError) as exc:
+            if not socket.closed:
+                await socket.send_json(
+                    {
+                        "error": str(exc)
+                        if type(exc) is ValueError
+                        else "No se pudo abrir la vista previa."
+                    }
+                )
+        finally:
+            await socket.close()
+        return socket
+
     async def ws(request):
         socket = web.WebSocketResponse(heartbeat=25)
         await socket.prepare(request)
@@ -83,6 +147,12 @@ def management(engine, trusted="172.30.32.2", mutex=None):
             files = await asyncio.to_thread(render, data)
             q = request.query
             async with mutex:
+                if (
+                    engine.current_event()
+                    and q.get("replace")
+                    and q["replace"] == lib.config["countdown"]["background"]
+                ):
+                    raise ValueError("El fondo está en uso.")
                 lib.upload(
                     q.get("name", "Imagen"),
                     q.get("category", ""),
@@ -101,6 +171,12 @@ def management(engine, trusted="172.30.32.2", mutex=None):
             lists = cfg["lists"].copy()
             if action == "discover":
                 await engine.discover()
+            elif action == "save_countdown":
+                config = countdown.settings(d, lib.images)
+                if engine.current_event() and config != cfg["countdown"]:
+                    raise ValueError("Finaliza la cuenta atrás antes de cambiarla.")
+                countdown.target(config, engine.zone, engine.clock())
+                lib.save(countdown=config)
             elif action == "automatic":
                 engine.set_automatic(d["enabled"])
             elif action in ("rule", "toggle_rule", "delete_rule"):
@@ -121,6 +197,14 @@ def management(engine, trusted="172.30.32.2", mutex=None):
                     raise ValueError("Puerto no válido.")
                 lib.save(host=private_host(d["host"]), port=port)
             elif action in ("edit_image", "delete_image"):
+                if (
+                    action == "delete_image"
+                    and i
+                    and i == cfg["countdown"]["background"]
+                ):
+                    raise ValueError(
+                        "Cambia el fondo de fin de año antes de eliminar esta imagen."
+                    )
                 if action == "delete_image" and any(
                     e in engine.sessions
                     and engine.sessions[e].playlist["items"][0]["id"] == i
@@ -205,6 +289,9 @@ def management(engine, trusted="172.30.32.2", mutex=None):
             web.get("/", static),
             web.get("/{file:app[.]js|style[.]css|icons[.]svg}", static),
             web.get("/state", state),
+            web.get("/history", history),
+            web.get("/zones", zones),
+            web.get("/preview", preview),
             web.get("/ws", ws),
             web.get("/image/{id}/{kind}", image),
             web.post("/upload", upload),
@@ -225,7 +312,7 @@ def receiver(engine):
             raise web.HTTPNotFound()
         data = engine.lib.file(ticket.image, ticket.quality)
         if request.method == "GET":
-            ticket.fetched = True
+            engine.fetched(ticket)
         return web.Response(
             body=data,
             content_type="image/jpeg",
@@ -236,7 +323,53 @@ def receiver(engine):
             },
         )
 
+    async def stream(request):
+        part = request.match_info["part"]
+        index = part == "index.m3u8"
+        url = engine.base + request.path.rsplit("/", 1)[0] + "/index.m3u8"
+        ticket = engine.tickets.get(url)
+        live = engine.live
+        if (
+            not ticket
+            or not ticket.live
+            or not live.running
+            or ticket.revision != str(live.sequence)
+        ):
+            raise web.HTTPNotFound()
+        session = engine.sessions.get(ticket.entity)
+        if (
+            not session
+            or not session.playlist.get("live")
+            or (
+                engine.last.get(ticket.entity) != url
+                and engine.monotonic() > ticket.created + 15
+            )
+        ):
+            raise web.HTTPNotFound()
+        headers = {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Range, Content-Type, Accept, Origin",
+            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+            "Cache-Control": "no-store",
+        }
+        if request.method == "OPTIONS":
+            return web.Response(status=204, headers=headers)
+        try:
+            data = await asyncio.to_thread((live.folder / part).read_bytes)
+        except FileNotFoundError:
+            raise web.HTTPNotFound() from None
+        if not index and request.method == "GET":
+            engine.fetched(ticket)
+        return web.Response(
+            body=data,
+            content_type="application/vnd.apple.mpegurl" if index else "video/mp2t",
+            headers=headers,
+        )
+
     app = web.Application()
+    route = "/cast/{secret}/{part:index[.]m3u8|part[0-9]+[.]ts}"
+    app.router.add_get(route, stream)
+    app.router.add_options(route, stream)
     app.router.add_get("/cast/{name}", serve)
     return app
 

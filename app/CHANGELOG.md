@@ -1,3 +1,10 @@
+## 0.4.0
+
+- Monitoreo de pantallas con historial local filtrable, solicitudes de descarga, confirmaciones, errores, recuperaciones y desfase entre presentaciones.
+- Cuenta atrás de fin de año con animación, fondo de la biblioteca, saludo, zona horaria independiente y simulación sin emitir.
+- Vídeo local compartido por las pantallas elegidas, con ajuste de latencia y retorno a la presentación anterior.
+- Dos sensores de diagnóstico por pantalla y acciones para iniciar y finalizar la cuenta atrás. Actualiza también la integración en HACS o Marketplace.
+
 ## 0.3.0
 
 - Integración personalizada instalable mediante el repositorio de HACS o Marketplace y configurable desde Home Assistant.

@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError
 from cast import Player, busy, owned
+from countdown import CELEBRATION, Live, target
+from monitor import ACTIONS, synchronization
 from schedule import Window, resolve
 
 
@@ -72,11 +74,15 @@ class Timeline:
 @dataclass
 class Ticket:
     entity: str
-    image: str
+    image: str | None
     revision: str
     quality: str
     created: float
     fetched: bool = False
+    event: int = 0
+    confirmed: bool = False
+    last_fetch: float | None = None
+    live: bool = False
 
     @property
     def expires(self):
@@ -107,6 +113,24 @@ class Engine:
         self.checked = {}
         self.locks = {}
         self.discovery_error = ""
+        self.observed = {}
+        self.history = lib.history
+        self.live = Live()
+
+    def current_event(self):
+        return next(
+            (
+                s.playlist["live"]
+                for s in self.sessions.values()
+                if s.playlist.get("live")
+            ),
+            None,
+        )
+
+    def background(self, config):
+        return (
+            self.lib.file(config["background"], "hd") if config["background"] else None
+        )
 
     @property
     def base(self):
@@ -148,6 +172,23 @@ class Engine:
         except (ClientError, TimeoutError, ValueError, KeyError):
             return
 
+    def event(self, e, kind, detail, item=None):
+        screen = self.lib.config["screens"].get(e)
+        if not screen:
+            return None
+        t = self.sessions.get(e)
+        playlist = t.playlist.get("name", "") if t else ""
+        image = self.lib.images.get(item, {}).get("name", "")
+        return self.history.record(
+            self.clock(), e, screen["name"], kind, detail, playlist, image
+        )
+
+    def fetched(self, ticket):
+        ticket.last_fetch = self.monotonic()
+        if not ticket.fetched:
+            ticket.fetched = True
+            self.history.mark(ticket.event, self.clock())
+
     async def refresh(self, e):
         try:
             s = await self.player.state(e)
@@ -158,6 +199,23 @@ class Engine:
                 app=None,
                 content="",
             )
+        prior = self.devices.get(e, {}).get("state")
+        offline = ("unavailable", "unknown")
+        self.observed[e] = self.clock()
+        if s["state"] in offline and prior not in offline:
+            self.event(e, "error", "Entidad Cast sin conexión")
+        elif prior in offline and s["state"] not in offline:
+            self.event(e, "recovery", "Entidad Cast disponible")
+        ticket = self.tickets.get(s["content"])
+        if (
+            ticket
+            and ticket.entity == e
+            and not ticket.confirmed
+            and s["state"] in ("playing", "paused")
+            and owned(s, {s["content"]})
+        ):
+            ticket.confirmed = True
+            self.history.mark(ticket.event, self.clock(), True)
         self.devices[e] = s
         self.checked[e] = self.monotonic()
         return s
@@ -174,7 +232,19 @@ class Engine:
             current = bool(
                 ticket
                 and ticket.image == item
-                and ticket.revision == self.lib.images.get(item, {}).get("rev")
+                and (
+                    (
+                        ticket.live
+                        and session
+                        and session.playlist.get("live")
+                        and self.live.running
+                        and ticket.revision == str(self.live.sequence)
+                    )
+                    or (
+                        not ticket.live
+                        and ticket.revision == self.lib.images.get(item, {}).get("rev")
+                    )
+                )
             )
             status[e] = dict(
                 mode=("paused" if session.paused is not None else "playing")
@@ -182,6 +252,9 @@ class Engine:
                 else "stopped",
                 image=item,
                 temporary=e in self.temporary,
+                countdown=bool(session and session.playlist.get("live")),
+                checked=self.observed.get(e),
+                last_error=self.history.last_error(e),
                 playlist=session.playlist["id"] if session else None,
                 rule=session.window.rule if session and session.window else None,
                 retries=self.failures.get(e, 0),
@@ -191,7 +264,15 @@ class Engine:
                 fetched=current and ticket.fetched,
                 error=self.errors.get(e, ""),
             )
+        synchronization(self.sessions, status, self.devices, now)
         return dict(
+            new_year=self.current_event()
+            or (
+                target(self.lib.config["countdown"], self.zone, self.clock())
+                if self.zone or self.lib.config["countdown"]["zone"]
+                else None
+            ),
+            history_version=self.history.version,
             **self.lib.config,
             images=self.lib.images,
             status=status,
@@ -218,6 +299,7 @@ class Engine:
         self.failures[e] = n
         self.retry[e] = self.monotonic() + delay
         self.errors[e] = f"{message} Nuevo intento en {delay} s."
+        self.event(e, "error", self.errors[e])
 
     def expire(self, e):
         self.temporary.pop(e, None)
@@ -268,19 +350,36 @@ class Engine:
             for e in targets:
                 screens[e] = {**screens[e], "playlist": pid}
             self.lib.save(screens=screens)
+            for e in targets:
+                self.event(e, "command", ACTIONS[action])
             return
         if action == "suspend":
             self.hold(targets, True)
             for e in targets:
+                self.event(e, "command", ACTIONS[action])
                 if e in self.sessions and self.sessions[e].window:
                     await self.stop(e)
             return
-        if action in ("play", "image"):
+        if action in ("play", "image", "countdown"):
             if not self.base:
                 raise ValueError("Configura la IP local de Home Assistant.")
             if any(e not in self.devices for e in targets):
                 raise ValueError("Actualiza los dispositivos Cast.")
-        if action == "image":
+        live_event = None
+        if action == "countdown":
+            live_event = self.current_event() or target(
+                cfg["countdown"], self.zone, self.clock()
+            )
+            duration = live_event["midnight"] + CELEBRATION - self.clock()
+            if duration <= 0:
+                raise ValueError("La celebración ya terminó.")
+        elif action == "return":
+            if any(
+                e not in self.sessions or not self.sessions[e].playlist.get("live")
+                for e in targets
+            ):
+                raise ValueError("Selecciona pantallas con una cuenta atrás activa.")
+        elif action == "image":
             duration = d["duration"]
             if (
                 d["image"] not in self.lib.images
@@ -306,6 +405,10 @@ class Engine:
             or any(e not in self.sessions for e in targets)
         ):
             raise ValueError("Inicia la reproducción en las pantallas seleccionadas.")
+        if action in ("pause", "resume", "next", "previous", "restart", "sync") and any(
+            self.sessions[e].playlist.get("live") for e in targets
+        ):
+            raise ValueError("Finaliza la cuenta atrás antes de usar este control.")
         if action == "sync":
             if any(e in self.temporary for e in targets):
                 raise ValueError("No se pueden sincronizar imágenes temporales.")
@@ -326,7 +429,9 @@ class Engine:
             self.blocked.pop(e, None)
             if action in ("play", "stop", "auto"):
                 self.temporary.pop(e, None)
-            if action == "image":
+            if action == "return":
+                self.temporary[e] = (now, self.temporary[e][1])
+            elif action in ("image", "countdown"):
                 previous = (
                     self.temporary[e][1]
                     if e in self.temporary
@@ -338,7 +443,16 @@ class Engine:
                         "id": None,
                         "shuffle": False,
                         "duration": duration,
-                        "items": [{"id": d["image"], "duration": duration}],
+                        "live": live_event,
+                        "name": f"Fin de año · {live_event['year']}"
+                        if live_event
+                        else "Imagen temporal",
+                        "items": [
+                            {
+                                "id": None if live_event else d["image"],
+                                "duration": duration,
+                            }
+                        ],
                     },
                     now,
                 )
@@ -356,6 +470,8 @@ class Engine:
                 self.sessions[e] = other
             elif action not in ("stop", "auto"):
                 self.sessions[e].move(action, now)
+        for e in targets:
+            self.event(e, "command", ACTIONS[action])
         if action == "stop":
             await asyncio.gather(*(self.stop(e) for e in targets))
         else:
@@ -370,6 +486,8 @@ class Engine:
 
     async def finish(self, e):
         """Stop only a session attributable to this screen. Retry a lost connection."""
+        if self.sessions.get(e):
+            self.event(e, "session", "Fin de presentación")
         self.sessions.pop(e, None)
         if self.urls(e) or e in self.leases:
             state = await self.refresh(e)
@@ -379,6 +497,7 @@ class Engine:
             if owned(state, self.known_urls(e, state)):
                 try:
                     await self.player.stop(e)
+                    self.checked.pop(e, None)
                 except (TimeoutError, ClientError, ValueError):
                     self.defer(e, "No se confirmó la parada.")
                     return
@@ -388,7 +507,11 @@ class Engine:
         if e in self.temporary:
             end, previous = self.temporary[e]
             if self.monotonic() < end:
-                return
+                session = self.sessions.get(e)
+                live = session and session.playlist.get("live")
+                if not live or self.clock() < live["midnight"] + CELEBRATION:
+                    return
+            self.event(e, "session", "Fin del contenido temporal")
             self.temporary.pop(e)
             self.clear_retry(e)
             if previous and not previous.window:
@@ -427,6 +550,11 @@ class Engine:
             or (not session.adjusted and abs(session.epoch - epoch) > 1)
         ):
             self.sessions[e] = Timeline.scheduled(playlist, window, epoch)
+            self.event(
+                e,
+                "session",
+                "Inicio de horario · " + self.lib.config["rules"][window.rule]["name"],
+            )
             self.clear_retry(e)
 
     async def tick(self, e, follow=False):
@@ -446,7 +574,16 @@ class Engine:
                 return
             previous = self.tickets.get(self.last.get(e))
 
+            event = session.playlist.get("live")
+
             def changed(at):
+                if event:
+                    return (
+                        not previous
+                        or not previous.live
+                        or not self.live.running
+                        or previous.revision != str(self.live.sequence)
+                    )
                 item = session.current(at)[1]
                 return not previous or (
                     previous.image,
@@ -483,6 +620,9 @@ class Engine:
             if busy(state, urls):
                 if session.window:
                     self.blocked[e] = session.window.key
+                self.event(
+                    e, "error", "Otro contenido activo. HassCast cedió la pantalla."
+                )
                 self.expire(e)
                 self.errors[e] = "Otro contenido activo. HassCast cedió la pantalla."
                 return
@@ -495,6 +635,10 @@ class Engine:
                     return
             elif not changed(now):
                 stale = state["content"] != self.last.get(e)
+                if event and (
+                    not previous.last_fetch or now - previous.last_fetch > 25
+                ):
+                    stale = True
                 if not stale and (
                     previous.fetched or state["state"] in ("playing", "paused")
                 ):
@@ -503,11 +647,33 @@ class Engine:
                 if now < previous.created + 20:
                     return
                 if not self.failures.get(e):
-                    self.defer(e, "Imagen sin confirmar. Revisa la red.")
+                    self.defer(
+                        e,
+                        "Vídeo sin solicitudes recientes."
+                        if event
+                        else "Imagen sin confirmar. Revisa la red.",
+                    )
                     return
             item = session.current(now)[1]
-            revision = self.lib.images[item]["rev"]
-            quality = self.lib.config["screens"][e]["quality"]
+            if event:
+                config = self.lib.config["countdown"]
+                try:
+                    await self.live.start(
+                        config,
+                        event,
+                        self.background(config),
+                    )
+                except (ValueError, OSError):
+                    self.defer(e, "No se pudo iniciar el vídeo de fin de año.")
+                    return
+                now = self.monotonic()
+                if self.sessions.get(e) is not session or now >= self.temporary[e][0]:
+                    return
+                revision = str(self.live.sequence)
+                quality = "live"
+            else:
+                revision = self.lib.images[item]["rev"]
+                quality = self.lib.config["screens"][e]["quality"]
             if (session.window or e in self.temporary) and (
                 e not in self.leases
                 or not self.leases[e].startswith(self.base + "/cast/")
@@ -519,11 +685,24 @@ class Engine:
                 self.lib.lease(e)
                 del self.leases[e]
             prefix = self.leases.get(e, f"{self.base}/cast/")
-            url = f"{prefix}{secrets.token_urlsafe(24)}.jpg"
-            self.tickets[url] = Ticket(e, item, revision, quality, now)
+            suffix = "/index.m3u8" if event else ".jpg"
+            url = f"{prefix}{secrets.token_urlsafe(24)}{suffix}"
+            ticket = self.tickets[url] = Ticket(
+                e, item, revision, quality, now, live=bool(event)
+            )
+            ticket.event = self.event(
+                e,
+                "playback",
+                "Emisión de fin de año" if event else "Envío de imagen",
+                item,
+            )
             try:
                 await self.player.show(e, url)
                 self.last[e] = url
+                # Check delivery soon enough to observe short slides.
+                self.checked[e] = self.monotonic() - 3
+                if e in self.failures:
+                    self.event(e, "recovery", "Envío recuperado", item)
                 self.clear_retry(e)
             except (ClientError, TimeoutError, ValueError):
                 self.defer(e, "Home Assistant no confirmó el envío.")
@@ -550,8 +729,16 @@ class Engine:
                 for e in self.lib.config["screens"]:
                     if e not in tasks:
                         tasks[e] = asyncio.create_task(self.tick(e))
+                if (
+                    self.live.task
+                    and not self.current_event()
+                    and not self.live.lock.locked()
+                ):
+                    async with self.live.lock:
+                        await self.live.close()
                 await asyncio.sleep(0.25)
         finally:
             for task in tasks.values():
                 task.cancel()
             await asyncio.gather(*tasks.values(), return_exceptions=True)
+            await self.live.close()

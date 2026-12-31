@@ -1,5 +1,5 @@
 name: HassCast
-version: "0.3.0"
+version: "0.4.0"
 slug: hasscast
 description: Cartelería digital local con imágenes, playlists y Google Cast
 url: https://github.com/NaturalDevCR/HassCast
@@ -18,6 +18,6 @@ discovery: [hasscast]
 ports:
   8786/tcp: 8786
 ports_description:
-  8786/tcp: Imágenes temporales para los receptores Cast de la red local
+  8786/tcp: Imágenes y vídeo temporal para los receptores Cast de la red local
 options: {}
 schema: {}

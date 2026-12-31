@@ -5,6 +5,7 @@ import json
 import sqlite3
 import uuid
 
+from monitor import History
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 
@@ -67,6 +68,7 @@ class Library:
         CREATE TABLE IF NOT EXISTS leases(entity TEXT PRIMARY KEY, prefix TEXT);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, val TEXT);
         """)
+        self.history = History(self.db)
         self.config = {
             "lists": {},
             "screens": {},
@@ -75,6 +77,12 @@ class Library:
             "rules": {},
             "automatic": False,
             "holds": [],
+            "countdown": {
+                "zone": "",
+                "background": "",
+                "headline": "Feliz Año Nuevo",
+                "advance": 0,
+            },
         }
         self.config.update(
             {k: json.loads(v) for k, v in self.db.execute("SELECT * FROM settings")}

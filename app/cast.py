@@ -59,11 +59,15 @@ class HomeAssistant:
         )
 
     async def show(self, entity, url):
+        live = url.endswith(".m3u8")
         await self.api(
             "core/api/services/media_player/play_media",
             {
                 "entity_id": entity,
-                "media_content_type": "image/jpeg",
+                "media_content_type": "application/vnd.apple.mpegurl"
+                if live
+                else "image/jpeg",
+                **({"extra": {"stream_type": "LIVE"}} if live else {}),
                 "media_content_id": url,
             },
         )

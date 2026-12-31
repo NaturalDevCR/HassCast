@@ -141,7 +141,7 @@ async def main():
             await entry.runtime_data.async_refresh()
             await hass.async_block_till_done()
             print("WITH SCREENS", ids())
-            assert len(ids()) == 15 and not cast.calls
+            assert len(ids()) == 19 and not cast.calls
             players = [e for e in ids() if e.startswith("media_player.")]
             selects = [e for e in ids() if e.startswith("select.")]
             await hass.services.async_call(
@@ -172,6 +172,15 @@ async def main():
                 "sync_group",
             ):
                 await send(command)
+            with patch.object(engine.live, "start", new_callable=AsyncMock):
+                await send("countdown")
+                assert all(hass.states.get(e).attributes["countdown"] for e in players)
+                assert (
+                    hass.states.get("sensor.hasscast_lobby_sincronizacion").state
+                    == "live"
+                )
+                await send("end_countdown")
+                assert not engine.temporary
             await send("show_image", image="Saludo", duration=10)
             assert len(engine.temporary) == 2
             await send("stop")
@@ -186,11 +195,11 @@ async def main():
             await send("resume_schedule")
             assert not lib.config["holds"]
             descriptions = await service.async_get_all_descriptions(hass)
-            assert "hasscast" in descriptions and len(descriptions["hasscast"]) == 11
+            assert "hasscast" in descriptions and len(descriptions["hasscast"]) == 13
             calls = list(cast.calls)
             assert await hass.config_entries.async_reload(entry.entry_id)
             await hass.async_block_till_done()
-            assert len(ids()) == 15 and cast.calls == calls
+            assert len(ids()) == 19 and cast.calls == calls
             assert await hass.config_entries.async_unload(entry.entry_id)
             print("HASSCAST CORE SMOKE OK")
     finally:

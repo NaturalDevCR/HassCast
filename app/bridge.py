@@ -8,6 +8,8 @@ from aiohttp import ClientError, web
 
 PORT = 8100
 ACTIONS = {
+    "countdown",
+    "return",
     "play",
     "stop",
     "pause",

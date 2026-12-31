@@ -61,6 +61,25 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await page.locator("#modal").wait_for(state="hidden")
         assert len(engine.lib.config["screens"]) == 2 and not engine.player.calls
         assert all(row["playlist"] for row in engine.lib.config["screens"].values())
+        await press("Fin de año")
+        await page.locator("[name=zone]").select_option("Asia/Tokyo")
+        await page.wait_for_function(
+            "document.querySelector('#eventTime').innerText.includes('Asia/Tokyo') && document.querySelector('#animation').naturalWidth>0"
+        )
+        await snap("contador")
+        await page.locator("[name=background]").select_option(index=1)
+        await press("Guardar cuenta atrás")
+        await page.wait_for_function(
+            "data.countdown.zone==='Asia/Tokyo' && !!data.countdown.background"
+        )
+        await press("Simular medianoche")
+        await page.wait_for_function(
+            "document.querySelector('#eventTime').innerText.includes('Simulación')"
+        )
+        await press("Elegir pantallas")
+        assert await page.locator("[name=target]:checked").count() == 0
+        await press("Cancelar")
+        assert not engine.player.calls
         await press("Programación")
         await press("Nuevo horario")
         await page.locator("[name=name]").fill("Desayuno")
@@ -100,6 +119,11 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await press("Detener")
         await page.locator("[aria-label=Reproducir]").wait_for()
         assert len(engine.sessions) == 1
+        await press("Monitoreo")
+        await page.locator(".event").first.wait_for()
+        await snap("historial")
+        await page.locator("#hKind").select_option("error")
+        await page.get_by_text("No hay eventos para estos filtros.").wait_for()
         assert not errors
         await browser.close()
     engine.lib.db.close()

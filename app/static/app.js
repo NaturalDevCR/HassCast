@@ -34,6 +34,8 @@ const pages = [
   ["Playlists", "list-video"],
   ["Programación", "calendar-days"],
   ["Configuración", "settings-2"],
+  ["Monitoreo", "radio"],
+  ["Fin de año", "timer"],
 ];
 const img = (id, kind = "thumb") =>
   `<img loading="lazy" alt="${esc(data.images[id]?.name)}" src="image/${id}/${kind}?v=${data.images[id]?.rev}">`;
@@ -77,7 +79,37 @@ modal.onclose = () => {
 };
 function update(d) {
   if (JSON.stringify(data) === JSON.stringify(d)) return;
+  const old = data;
   data = d;
+  if (
+    page === 6 &&
+    $(".journal") &&
+    JSON.stringify(old.screens) === JSON.stringify(d.screens)
+  ) {
+    const grid = $(".grid.screens");
+    if (grid) grid.innerHTML = entries(d.screens).map(diagnostic).join("");
+    if (old.history_version !== d.history_version) logRows();
+    return;
+  }
+  if (page === 7 && $("#yearForm")) {
+    yearButtons();
+    if (JSON.stringify(old.images) !== JSON.stringify(d.images)) {
+      const select = $("#yearForm").elements.background;
+      const selected = select.value;
+      select.innerHTML =
+        opt("", "Cielo nocturno", selected) +
+        val(d.images)
+          .map((i) => opt(i.id, i.name, selected))
+          .join("");
+      showYear();
+    }
+    if (
+      editing ||
+      (JSON.stringify(old.countdown) === JSON.stringify(d.countdown) &&
+        old.timezone === d.timezone)
+    )
+      return;
+  }
   draw();
 }
 async function api(path, body) {
@@ -131,6 +163,8 @@ function status(e) {
   return `<span class="badge ${["unavailable", "unknown"].includes(state) ? "muted" : "ok"}">${states[state] || "Disponible"}</span>`;
 }
 function tools(e) {
+  if (data.status[e].countdown)
+    return `<div class="controls">${btn("return", "rotate-ccw", "Finalizar cuenta atrás", e, "secondary")}${ib("stop", "square", "Detener", e)}</div>`;
   const mode = data.status[e].mode,
     active = mode !== "stopped";
   return `<div class="controls">${active ? ib("previous", "skip-back", "Anterior", e) : ""}
@@ -140,7 +174,7 @@ function tools(e) {
 function card([e, s]) {
   const st = data.status[e],
     p = data.lists[st.playlist || s.playlist],
-    id = st.image || p?.items[0].id;
+    id = st.countdown ? null : st.image || p?.items[0].id;
   const detail = st.confirmed
     ? "Confirmada por Cast"
     : st.fetched
@@ -148,7 +182,7 @@ function card([e, s]) {
       : "Estimada";
   return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
  <div class="display">${id ? img(id) : icon("monitor")}<span>${st.mode === "stopped" ? (id ? "Vista previa" : "Sin contenido") : st.mode === "paused" ? "En pausa" : detail}</span></div>
- <div class="row"><div><b>${esc(st.temporary ? "Imagen temporal" : p?.name || "Sin playlist")}</b><small>${esc(data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
+ <div class="row"><div><b>${esc(st.countdown ? "Cuenta atrás" : st.temporary ? "Imagen temporal" : p?.name || "Sin playlist")}</b><small>${esc(st.countdown ? data.new_year?.zone : data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
  ${st.rule && data.rules[st.rule] ? `<small>Horario · ${esc(data.rules[st.rule].name)}</small>` : ""}
  ${data.automatic && data.holds.includes(e) ? "<small>Programación suspendida para esta pantalla</small>" : ""}
  ${data.automatic && val(data.rules).some((r) => r.targets.includes(e)) ? btn("follow", "calendar-days", "Volver al horario", e, "ghost") : ""}
@@ -505,19 +539,310 @@ function scheduleAction(act, id) {
     );
 }
 
+const syncNames = {
+  stopped: "Sin reproducción",
+  solo: "Una sola pantalla",
+  waiting: "Sin datos suficientes",
+  live: "Vídeo en directo",
+  temporary: "Imagen temporal",
+  paused: "Pausas distintas",
+  order: "Orden diferente",
+  offset: "Desfase",
+  aligned: "Relojes alineados",
+  confirmed: "Misma imagen confirmada",
+};
+const kinds = {
+  playback: "Reproducción",
+  error: "Errores",
+  recovery: "Recuperaciones",
+  session: "Sesiones",
+  command: "Controles",
+};
+let hScreen = "",
+  hKind = "",
+  cursors = [0],
+  historyRequest = 0;
+function stamp(t) {
+  return t
+    ? new Date(t * 1000).toLocaleString("es-CR", {
+        dateStyle: "short",
+        timeStyle: "medium",
+        timeZone: data.timezone || undefined,
+      })
+    : "Sin datos";
+}
+function diagnostic([e, s]) {
+  const r = data.status[e],
+    err = r.last_error,
+    delta = r.offset_ms,
+    ref = data.screens[r.reference]?.name;
+  const content = r.countdown
+    ? "Cuenta atrás"
+    : r.temporary
+      ? "Imagen temporal"
+      : data.lists[r.playlist]?.name || "Sin reproducción";
+  return `<article class="diagnostic"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
+ <small>${esc(e)}</small>
+ <div class="signal ${["offset", "order", "paused", "waiting"].includes(r.sync) ? "warn" : ""}">${icon("radio")} ${esc(syncNames[r.sync])}</div>
+ ${ref ? `<small>${delta > 0 ? "+" : ""}${delta} ms respecto a ${esc(ref)} · ${r.peers + 1} pantallas</small>` : ""}
+ <p><b>${esc(content)}</b>${r.image ? " · " + esc(data.images[r.image]?.name) : ""}</p>
+ <small>${r.mode === "stopped" ? "Detenida" : r.confirmed ? "Cast confirmó el contenido" : r.fetched ? "Descarga solicitada" : "Pendiente de confirmación"} · ${r.retries} reintentos</small>
+ <small>Consulta · ${esc(stamp(r.checked))}</small>
+ ${r.error ? `<p class="warn">${esc(r.error)}</p>` : err ? `<p>Último error · ${esc(stamp(err.at))}<small>${esc(err.detail)}</small></p>` : ""}
+ ${btn("inspect", "list-filter", "Ver historial", e, "ghost")}</article>`;
+}
+function monitoring() {
+  if (!data.screens[hScreen]) hScreen = "";
+  const screens = entries(data.screens);
+  return (
+    head(
+      "Monitoreo",
+      "Estado de Cast y sincronización de cada presentación.",
+      screens.length > 1
+        ? btn("syncNow", "refresh-cw", "Sincronizar grupo", "", "secondary")
+        : "",
+    ) +
+    (screens.length
+      ? `<section class="grid screens">${screens.map(diagnostic).join("")}</section>
+ <p class="hint">El desfase compara los relojes de las pantallas con la misma playlist. Cast no mide el instante en que aparece cada imagen en el TV.</p>`
+      : empty(
+          "monitor-check",
+          "Sin pantallas asignadas",
+          "Elige los televisores que quieres monitorear.",
+          btn("page", "monitor", "Pantallas", "1", "secondary"),
+        )) +
+    `<article class="journal"><div class="row"><div><h2>Historial</h2><small>Últimos 20 000 eventos · ${esc(data.timezone || "Hora del navegador")}</small></div>
+ <div class="tools"><select id="hScreen" aria-label="Filtrar por pantalla">${opt("", "Todas las pantallas", hScreen) + screens.map(([e, s]) => opt(e, s.name, hScreen)).join("")}</select>
+ <select id="hKind" aria-label="Filtrar por evento">${
+   opt("", "Todos los eventos", hKind) +
+   entries(kinds)
+     .map(([k, n]) => opt(k, n, hKind))
+     .join("")
+ }</select>${ib("recent", "refresh-cw", "Más recientes")}</div></div>
+ <div id="events">Consultando…</div></article>`
+  );
+}
+async function logRows() {
+  const n = ++historyRequest,
+    node = $("#events");
+  try {
+    const res = await fetch(
+      "history?" +
+        new URLSearchParams({
+          screen: hScreen,
+          kind: hKind,
+          before: cursors.at(-1),
+        }),
+    );
+    if (!res.ok) throw Error();
+    const { events, more } = await res.json();
+    if (historyRequest !== n || !node.isConnected) return;
+    node.innerHTML =
+      (events
+        .map(
+          (
+            r,
+          ) => `<div class="event"><div><b>${esc(r.name)}</b><small>${esc(stamp(r.at))}</small></div>
+ <div><b class="${r.kind === "error" ? "warn" : ""}">${esc(r.detail)}</b><small>${esc([r.playlist, r.image].filter(Boolean).join(" · "))}</small></div>
+ <div>${r.kind === "playback" ? `<small>${r.requested ? "Descarga · " + esc(stamp(r.requested)) : "Sin solicitud registrada"}</small><small>${r.confirmed ? "Cast · " + esc(stamp(r.confirmed)) : "Sin confirmar"}</small>` : `<span class="badge">${kinds[r.kind]}</span>`}</div></div>`,
+        )
+        .join("") || "<p>No hay eventos para estos filtros.</p>") +
+      `<div class="tools">${cursors.length > 1 ? btn("newer", "chevron-left", "Más recientes") : ""}${more ? btn("older", "chevron-right", "Anteriores", events.at(-1).id) : ""}</div>`;
+  } catch {
+    node.innerText = "No se pudo consultar el historial.";
+  }
+}
+
+let zones = [],
+  previewSocket,
+  frameUrl,
+  demo = false,
+  refreshTimer,
+  editing = false;
+function endPreview() {
+  clearTimeout(refreshTimer);
+  previewSocket?.close();
+  previewSocket = null;
+  if (frameUrl) URL.revokeObjectURL(frameUrl);
+  frameUrl = null;
+}
+function readYear() {
+  const d = readForm($("#yearForm"));
+  d.advance = Number(d.advance);
+  return d;
+}
+function showYear() {
+  endPreview();
+  if (page !== 7 || document.hidden) return;
+  const msg = $("#eventTime"),
+    img = $("#animation"),
+    d = readYear();
+  if (!d.headline.trim()) {
+    msg.innerText = "Escribe el saludo de medianoche.";
+    return;
+  }
+  const url = new URL("preview", document.baseURI);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const sock = (previewSocket = new WebSocket(url));
+  sock.onopen = () => sock.send(JSON.stringify({ ...d, demo }));
+  sock.onmessage = ({ data: r }) => {
+    if (previewSocket !== sock) return;
+    if (typeof r === "string") {
+      const info = JSON.parse(r);
+      msg.innerText =
+        info.error ||
+        (demo ? "Simulación · " : "") +
+          "1 de enero de " +
+          info.year +
+          " · 00:00 · " +
+          info.zone;
+      return;
+    }
+    if (frameUrl) URL.revokeObjectURL(frameUrl);
+    img.src = frameUrl = URL.createObjectURL(r);
+  };
+  sock.onclose = () => {
+    if (previewSocket === sock && frameUrl)
+      msg.innerText = "Vista previa interrumpida. Pulsa Actualizar.";
+  };
+}
+function yearPage() {
+  const c = data.countdown;
+  return (
+    head(
+      "Fin de año",
+      "Cuenta atrás animada hasta la medianoche de la zona elegida.",
+    ) +
+    `<section class="yearGrid"><div><article class="stage"><div class="row"><h2>Vista previa</h2><div class="tools">${ib("reconnect", "refresh-cw", "Actualizar")}${ib("enlarge", "maximize-2", "Ampliar")}</div></div>
+ <img id="animation" alt="Cuenta atrás animada">
+ <p id="eventTime">Preparando la animación…</p>
+ <div class="tools">${btn("demo", "timer", "Simular medianoche", "", "secondary")}<small>Solo en este panel</small></div></article>
+ <article class="sendYear"><h2>Emisión en televisores</h2><p>El saludo dura dos minutos. Después vuelve la presentación anterior o el horario vigente.</p>
+ <div id="yearActions" class="tools"></div></article></div>
+ <article><form id="yearForm"><h2>Personalizar</h2><label>Zona horaria<select name="zone">${zoneOptions(c.zone)}</select></label>
+ <small>Este ajuste solo afecta a la cuenta atrás.</small>
+ <label>Imagen de fondo<select name="background">${
+   opt("", "Cielo nocturno", c.background) +
+   val(data.images)
+     .map((i) => opt(i.id, i.name, c.background))
+     .join("")
+ }</select></label>
+ ${btn("upload", "image-plus", "Subir a la biblioteca", "", "ghost")}
+ <label>Saludo de medianoche<input required maxlength="42" name="headline" value="${esc(c.headline)}"></label>
+ <label>Adelanto del vídeo en TV (s)<input required type="number" min="0" max="30" name="advance" value="${c.advance}"></label>
+ <small>Si Cast llega tarde, adelanta el vídeo entre 0 y 30 segundos. La vista previa usa la hora real.</small>
+ <button type="submit" class="primary">${icon("check")}Guardar cuenta atrás</button></form></article></section>`
+  );
+}
+function zoneOptions(selected) {
+  return (
+    opt("", "Home Assistant · " + (data.timezone || "Sin conexión"), selected) +
+    (zones.length ? zones : selected ? [selected] : [])
+      .map((z) => opt(z, z.replaceAll("_", " "), selected))
+      .join("")
+  );
+}
+function yearButtons() {
+  const active = keys(data.status).filter((e) => data.status[e].countdown);
+  $("#yearActions").innerHTML =
+    (keys(data.screens).length
+      ? btn("chooseYear", "cast", "Elegir pantallas", "", "primary")
+      : btn("page", "monitor", "Configurar pantallas", "1", "secondary")) +
+    (active.length
+      ? btn("endYear", "square", "Finalizar (" + active.length + ")")
+      : "");
+}
+async function setupYear() {
+  const f = $("#yearForm");
+  editing = false;
+  demo = false;
+  yearButtons();
+  f.oninput = () => {
+    editing = true;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(showYear, 300);
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await cmd({ action: "save_countdown", ...readYear() });
+      editing = false;
+      toast("Cuenta atrás guardada");
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+  showYear();
+  if (!zones.length)
+    try {
+      const res = await fetch("zones");
+      zones = await res.json();
+      if (f.isConnected)
+        f.elements.zone.innerHTML = zoneOptions(f.elements.zone.value);
+    } catch {
+      toast("No se pudieron cargar las zonas horarias.");
+    }
+}
+function sendYear(end) {
+  if (!end && editing) return toast("Guarda los cambios antes de emitir.");
+  const ids = keys(data.screens).filter(
+    (e) => !end || data.status[e].countdown,
+  );
+  const event = data.new_year;
+  const f = form(
+    end ? "Finalizar cuenta atrás" : "Emitir cuenta atrás",
+    `<p>${end ? "Las pantallas elegidas volverán a la presentación anterior o al horario vigente." : esc("Año " + event?.year + " · " + event?.zone + ". Emitir puede encender el televisor o cambiar la entrada.")}</p>` +
+      ids
+        .map(
+          (e) =>
+            `<label class="pick"><input type="checkbox" name="target" value="${esc(e)}"><span>${esc(data.screens[e].name)}<small>${esc(e)}</small></span>${status(e)}</label>`,
+        )
+        .join(""),
+    async () => {
+      await cmd({
+        action: "control",
+        command: end ? "return" : "countdown",
+        targets: new FormData(f).getAll("target"),
+      });
+      toast(
+        end ? "Cuenta atrás finalizada" : "Consulta el estado en Monitoreo.",
+      );
+    },
+    end ? "Finalizar" : "Emitir en selección",
+  );
+}
+document.addEventListener("visibilitychange", () => {
+  if (page === 7) showYear();
+});
+
 function settings() {
   return (
     head("Configuración", "Conexión de los televisores con HassCast.") +
-    `<article class="settings"><h2>Servidor de imágenes</h2><p>${esc(data.base || "No se detectó una dirección local")}</p><p>Los televisores necesitan acceso a esta dirección por TCP. Si están en otra VLAN, permite solo este puerto hacia el servidor. Mantenlo fuera de Internet.</p>${btn("network", "pencil", "Configurar red", "", "secondary")}</article><article class="settings"><h2>Confirmación de la reproducción</h2><p>Estimada indica la imagen prevista por el reloj. Una solicitud de descarga prueba que se pidió el archivo. Confirmada indica que Cast informa de esa imagen en reproducción o pausa.</p><p>Cast inactivo describe el receptor. El televisor podría estar mostrando otra entrada.</p></article>`
+    `<article class="settings"><h2>Servidor multimedia</h2><p>${esc(data.base || "No se detectó una dirección local")}</p><p>Los televisores necesitan acceso a esta dirección por TCP. Si están en otra VLAN, permite solo este puerto hacia el servidor. Mantenlo fuera de Internet.</p>${btn("network", "pencil", "Configurar red", "", "secondary")}</article><article class="settings"><h2>Confirmación de la reproducción</h2><p>Estimada indica la imagen prevista por el reloj. Una solicitud de descarga prueba que se pidió el archivo. Confirmada indica que Cast informa de esa imagen en reproducción o pausa.</p><p>Cast inactivo describe el receptor. El televisor podría estar mostrando otra entrada.</p></article>`
   );
 }
 function draw() {
-  $("nav").innerHTML = pages
-    .map(([n, i], k) => btn("page", i, n, k, page === k ? "active" : ""))
+  endPreview();
+  $("nav").innerHTML = [0, 1, 2, 3, 4, 6, 7, 5]
+    .map((k) => {
+      const [n, i] = pages[k];
+      return btn("page", i, n, k, page === k ? "active" : "");
+    })
     .join("");
   $("main").innerHTML =
     (data.warning ? `<p class="warn">${esc(data.warning)}</p>` : "") +
-    [dashboard, screens, library, playlists, planner, settings][page]();
+    [
+      dashboard,
+      screens,
+      library,
+      playlists,
+      planner,
+      settings,
+      monitoring,
+      yearPage,
+    ][page]();
+  if (page === 6) logRows();
+  if (page === 7) setupYear();
 }
 function form(title, html, save, submit = "Guardar") {
   const toastEl = $("#toast");
@@ -768,6 +1093,12 @@ document.ondrop = (e) => {
   }
 };
 document.onchange = (e) => {
+  if (["hScreen", "hKind"].includes(e.target.id)) {
+    hScreen = $("#hScreen").value;
+    hKind = $("#hKind").value;
+    cursors = [0];
+    logRows();
+  }
   if (e.target.id === "category") {
     category = e.target.value;
     draw();
@@ -794,9 +1125,43 @@ document.onclick = async (event) => {
     )
       return scheduleAction(act, id);
     if (act === "page") {
+      if (+id === page) return;
       page = +id;
       draw();
       scrollTo(0, 0);
+    }
+    if (act === "demo") {
+      demo = !demo;
+      b.innerHTML =
+        icon("timer") + (demo ? "Ver hora real" : "Simular medianoche");
+      showYear();
+    }
+    if (act === "reconnect") showYear();
+    if (act === "enlarge") $("#animation").classList.toggle("wide");
+    if (act === "chooseYear" || act === "endYear") sendYear(act === "endYear");
+    if (act === "inspect") {
+      hScreen = id;
+      hKind = "";
+      cursors = [0];
+      draw();
+      $(".journal").scrollIntoView({ behavior: "smooth" });
+    }
+    if (act === "recent") {
+      cursors = [0];
+      logRows();
+    }
+    if (act === "newer") {
+      cursors.pop();
+      logRows();
+    }
+    if (act === "older") {
+      cursors.push(+id);
+      logRows();
+    }
+    if (act === "syncNow") {
+      group = "";
+      targets("", "sync");
+      $("#start").hidden = true;
     }
     if (act === "cancel") modal.close();
     if (act === "closepreview") preview.close();
@@ -806,7 +1171,15 @@ document.onclick = async (event) => {
       toast(data.warning || "Dispositivos actualizados");
     }
     if (
-      ["pause", "resume", "next", "previous", "restart", "stop"].includes(act)
+      [
+        "pause",
+        "resume",
+        "next",
+        "previous",
+        "restart",
+        "stop",
+        "return",
+      ].includes(act)
     )
       await cmd({ action: "control", command: act, targets: [id] });
     if (act === "play" || act === "multi") targets(id, "play");
@@ -845,5 +1218,11 @@ document.onclick = async (event) => {
     toast(e.message);
   }
 };
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#animation")?.classList.remove("wide");
+});
+document.addEventListener("click", (e) => {
+  if (e.target.id === "animation") e.target.classList.remove("wide");
+});
 api("state").catch(() => toast("No se pudo cargar el panel. Reintentando…"));
 live();

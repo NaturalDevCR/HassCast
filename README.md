@@ -15,9 +15,17 @@ Cartelería digital local con Google Cast para Home Assistant OS. Administra im�
 
 ## Integración para automatizaciones
 
-En HACS o Marketplace agrega este mismo repositorio como **Integración** y descarga HassCast. En **Ajustes → Dispositivos y servicios** confirma la integración descubierta o añade HassCast. Se requieren Home Assistant Core 2026.12 o posterior y la app HassCast 0.3.0 o posterior en Home Assistant OS.
+En HACS o Marketplace agrega este mismo repositorio como **Integración** y descarga HassCast. En **Ajustes → Dispositivos y servicios** confirma la integración descubierta o añade HassCast. Se requieren Home Assistant Core 2026.12 o posterior y la app HassCast 0.4.0 o posterior en Home Assistant OS.
 
 [Instalación, entidades, acciones y ejemplos de automatización](docs/integracion.md)
+
+## Fin de año y monitoreo
+
+En **Fin de año** elige la zona horaria, la imagen de fondo y el mensaje. **Simular medianoche** reproduce la animación solo en el panel. Para emitir selecciona una o varias pantallas y confirma el envío. La app genera localmente un vídeo HLS silencioso con FFmpeg y H.264. Usa las fuentes [Cinzel](app/fonts/Cinzel-OFL.txt) y [Montserrat](app/fonts/Montserrat-OFL.txt) bajo la licencia SIL Open Font License.
+
+![Vista previa de fin de año](docs/contador.png)
+
+En **Monitoreo** consulta el historial local de cada pantalla y los desfases entre las listas en curso. Consulta la [guía de diagnóstico](app/DOCS.md#monitoreo) para interpretar las señales de Cast.
 
 ## Funcionamiento
 

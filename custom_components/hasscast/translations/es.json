@@ -59,6 +59,14 @@
     "catalog": {
       "name": "Consultar catálogo",
       "description": "Devuelve los nombres e identificadores de imágenes y playlists. Solo para administradores."
+    },
+    "countdown": {
+      "name": "Iniciar cuenta atrás de fin de año",
+      "description": "Emite la animación en las pantallas elegidas con la zona horaria y el fondo guardados en HassCast."
+    },
+    "end_countdown": {
+      "name": "Finalizar cuenta atrás",
+      "description": "Vuelve a la presentación anterior o al horario vigente."
     }
   },
   "config": {

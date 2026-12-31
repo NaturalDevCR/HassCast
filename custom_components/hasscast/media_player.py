@@ -28,6 +28,8 @@ class Player(HassCastEntity, MediaPlayerEntity):
 
     @property
     def media_title(self):
+        if self.status.get("countdown"):
+            return "Cuenta atrás de fin de año"
         return self.data["images"].get(self.status.get("image"))
 
     @property
@@ -37,6 +39,7 @@ class Player(HassCastEntity, MediaPlayerEntity):
     @property
     def extra_state_attributes(self):
         return {
+            "countdown": self.status.get("countdown", False),
             "cast_entity": self.screen,
             "confirmed": self.status.get("confirmed"),
             "playlist_id": self.status.get("playlist"),

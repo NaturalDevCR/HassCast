@@ -7,6 +7,22 @@
 5. En **Resumen** pulsa reproducir en una tarjeta o usa **Controlar selección**. Verifica los destinos y la entrada física del televisor antes de confirmar. La opción de playlist común sustituye la asignación de los equipos seleccionados. Si eliges la lista asignada a cada equipo, conservan sus listas independientes.
 6. Pausa para dejar fija la imagen actual. Con los controles puedes avanzar, retroceder, reanudar, reiniciar, cambiar la lista o detener el envío. Editar una lista manual reinicia su secuencia. Las listas programadas se recalculan según el reloj. Reemplazar una imagen renueva su archivo en la presentación.
 
+## Fin de año
+
+1. Abre **Fin de año**. Elige la zona de Home Assistant o una zona IANA como `America/Costa_Rica`. Esta elección se guarda para todas las pantallas de la cuenta atrás y es independiente del calendario semanal. Comprueba el año de destino debajo de la animación.
+2. Elige el cielo nocturno o sube una imagen a la biblioteca y selecciónala. El fondo se recorta a 16∶9 y se oscurece para leer el reloj. Puedes cambiar el saludo de medianoche.
+3. Pulsa **Simular medianoche** para ver los últimos segundos y los fuegos artificiales. Pulsa **Ver hora real** para salir de la simulación. La vista previa, la simulación y **Guardar cuenta atrás** funcionan sin televisores.
+4. Para emitir, guarda los cambios y abre **Elegir pantallas**. Marca los destinos y confirma con **Emitir en selección**. La emisión comienza en ese momento y puede encender los televisores o cambiar la entrada. Para programar su inicio puedes usar la acción de Home Assistant `hasscast.countdown`.
+5. A medianoche aparece el saludo durante dos minutos. Después vuelve la presentación anterior o la agenda vigente, o se detiene la emisión si no corresponde ninguna. **Finalizar** permite volver antes. **Detener** interrumpe también la presentación y suspende el horario activo. El reinicio de la app interrumpe la cuenta atrás manual.
+
+El vídeo se genera localmente a 1280 × 720 y 15 fotogramas por segundo. Se comparte un codificador entre todos los destinos. La emisión consume CPU y ancho de banda por receptor. Prueba con tiempo suficiente. Si el reloj del TV se retrasa, ajusta **Adelanto del vídeo en TV** de 0 a 30 segundos antes de emitir. La latencia del búfer puede variar entre receptores. La vista previa no aplica ese adelanto.
+
+## Monitoreo
+
+**Ver historial** filtra por pantalla. Puedes elegir reproducción, errores, recuperaciones, sesiones o controles. La base local conserva los 20 000 eventos más recientes desde la actualización, incluidos nombres de pantallas y contenidos. La hora se muestra en la zona de Home Assistant. Una fila de reproducción registra el intento, la primera descarga solicitada y la confirmación de Cast cuando está disponible. El último error histórico puede permanecer tras la recuperación.
+
+El desfase en milisegundos compara la posición prevista en el bucle con la primera entidad Cast en orden alfabético entre las pantallas de la misma playlist. Un valor positivo significa adelanto. Con diferencias superiores a 250 ms, pausas distintas u órdenes diferentes, revisa el grupo y usa **Sincronizar grupo**. La confirmación de la misma imagen requiere además que los receptores informen de esa imagen. En vídeo directo no se mide el desfase físico.
+
 ## Programación semanal
 
 La actualización desde 0.1.0 conserva los datos y deja la programación general desactivada. Puedes preparar los horarios sin enviar contenido mientras el interruptor general esté apagado.
@@ -32,7 +48,7 @@ Para editar una franja pulsa su bloque en el calendario. También puedes pausar,
 
 - Añade los receptores en la integración Google Cast de Home Assistant. En Pantallas, pulsa actualizar para volver a consultar las entidades. Solo aparecen entidades media_player de Cast. Algunos receptores pueden ser solo de audio.
 - En **Configuración** comprueba la IPv4 detectada. Si hace falta indica la IP LAN de Home Assistant OS. El puerto publicado es TCP 8786. Si lo cambias en Red de la app, ajusta también el puerto externo en HassCast. Entre VLAN, permite a los televisores llegar a esa IP y puerto. Mantén el puerto fuera de Internet. No requiere publicar el panel.
-- El puerto de imágenes sirve por HTTP archivos individuales mediante URLs aleatorias de cinco minutos. Quien conozca una URL puede consultar esa imagen durante ese plazo. Usa una red de confianza. Home Assistant puede registrar la URL temporal en el historial del reproductor. El token de Supervisor solo se usa en el backend.
+- El puerto multimedia sirve por HTTP imágenes mediante URLs aleatorias de cinco minutos. Durante la cuenta atrás también sirve un índice HLS y segmentos temporales de vídeo con una URL aleatoria por pantalla válida durante la emisión. Quien conozca una URL puede consultar esa imagen durante ese plazo. Usa una red de confianza. Home Assistant puede registrar la URL temporal en el historial del reproductor. El token de Supervisor solo se usa en el backend.
 - **Cast inactivo** describe la sesión Cast y no permite saber si el TV muestra otra entrada. **Estimada** refleja el reloj local. **Descarga solicitada** significa que se recibió una petición del JPEG. **Confirmada por Cast** requiere que Home Assistant informe de la URL esperada y de reproducción o pausa. Ninguna señal comprueba el panel físico.
 - Las presentaciones manuales no se reinician automáticamente al arrancar la app. La recuperación de las sesiones programadas depende del interruptor general, los horarios habilitados y las excepciones manuales.
 

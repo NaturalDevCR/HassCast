@@ -1,6 +1,6 @@
 # HassCast para Home Assistant
 
-La app administra las imágenes, las playlists, la agenda y las sesiones Cast. La integración personalizada permite controlarla desde el editor de automatizaciones, los paneles y las acciones de Home Assistant. Usa Home Assistant OS con Core 2026.12.0 o posterior y la app HassCast 0.3.0 o posterior.
+La app administra las imágenes, las playlists, la agenda y las sesiones Cast. La integración personalizada permite controlarla desde el editor de automatizaciones, los paneles y las acciones de Home Assistant. Usa Home Assistant OS con Core 2026.12.0 o posterior y la app HassCast 0.4.0 o posterior.
 
 ## Instalación mediante HACS o Marketplace
 
@@ -30,8 +30,12 @@ Por ejemplo, al guardar una pantalla llamada Recepción se crean estas entidades
 | `media_player.hasscast_recepcion` | Reproducir, pausar, reanudar, detener y cambiar de imagen. Indica el estado del motor de HassCast |
 | `select.hasscast_recepcion_playlist` | Guardar la asignación para el siguiente inicio manual sin iniciar reproducción ni interrumpir la lista en curso |
 | `sensor.hasscast_recepcion_imagen_actual` | Imagen prevista. Los atributos `confirmed`, `fetched`, `temporary`, `retries` y `error` aportan diagnóstico |
+| `sensor.hasscast_recepcion_sincronizacion` | Estado de sincronización. Incluye `offset_ms`, `reference`, `peers`, `countdown` y `confirmed` |
+| `sensor.hasscast_recepcion_ultimo_error` | Último mensaje registrado, con hora UTC en `at`, error vigente en `current_error` y reintentos en `retries` |
 | `binary_sensor.hasscast_recepcion_conectado` | Disponibilidad de la entidad Cast. No indica si está encendido el panel físico |
 | `switch.hasscast_recepcion_programacion` | Suspender o retomar el horario de esa pantalla. Para activarlo debe estar activa la agenda general |
+
+El sensor de sincronización distingue `stopped`, `solo`, `temporary`, `live`, `waiting`, `order`, `paused`, `offset`, `aligned` y `confirmed`. Para detectar desfases de más de 250 ms usa `offset`. El último error es histórico. Usa su atributo `current_error` para detectar un fallo vigente.
 
 Al retirar una pantalla de HassCast sus entidades pasan a no disponibles. Si la vuelves a registrar con la misma entidad Cast recupera los identificadores. Home Assistant conserva los nombres de dispositivo personalizados.
 
@@ -47,6 +51,8 @@ Usa como destinos los reproductores **de HassCast**. Puedes elegir varios en una
 | `hasscast.next`, `hasscast.previous`, `hasscast.restart` | Avanzar, retroceder o volver al inicio |
 | `hasscast.sync_group` | Sincronizar dos o más pantallas que ya reproducen la misma lista. La referencia es la primera entidad en orden alfabético |
 | `hasscast.show_image` | Mostrar `image` durante `duration` segundos, entre 5 y 86400, con 60 por defecto |
+| `hasscast.countdown` | Iniciar la animación de fin de año con el fondo, zona horaria y saludo guardados en la app. El inicio es inmediato |
+| `hasscast.end_countdown` | Finalizar antes del retorno automático a los dos minutos de medianoche. Selecciona solo pantallas con la cuenta atrás activa |
 | `hasscast.resume_schedule` | Volver a la agenda general activa. Si no hay franja aplicable se detiene la presentación |
 
 Consulta de solo lectura para obtener los identificadores en las claves de `catalogo.playlists` y `catalogo.images`.

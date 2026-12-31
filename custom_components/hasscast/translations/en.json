@@ -59,6 +59,14 @@
     "catalog": {
       "name": "Get catalog",
       "description": "Return image and playlist names and identifiers. Administrators only."
+    },
+    "countdown": {
+      "name": "Start New Year countdown",
+      "description": "Play the animation on the selected screens using the time zone and background saved in HassCast."
+    },
+    "end_countdown": {
+      "name": "End countdown",
+      "description": "Return to the previous presentation or current schedule."
     }
   },
   "config": {

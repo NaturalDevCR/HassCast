@@ -25,6 +25,8 @@ COMMANDS = {
     "restart": "restart",
     "show_image": "image",
     "resume_schedule": "auto",
+    "countdown": "countdown",
+    "end_countdown": "return",
     "sync_group": "sync",
 }
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
