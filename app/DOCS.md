@@ -12,10 +12,21 @@
 1. Abre **Fin de año**. Elige la zona de Home Assistant o una zona IANA como `America/Costa_Rica`. Esta elección se guarda para todas las pantallas de la cuenta atrás y es independiente del calendario semanal. Comprueba el año de destino debajo de la animación.
 2. Elige el cielo nocturno o sube una imagen a la biblioteca y selecciónala. El fondo se recorta a 16∶9 y se oscurece para leer el reloj. Puedes cambiar el saludo de medianoche.
 3. Pulsa **Simular medianoche** para ver los últimos segundos y los fuegos artificiales. Pulsa **Ver hora real** para salir de la simulación. La vista previa, la simulación y **Guardar cuenta atrás** funcionan sin televisores.
-4. Para emitir, guarda los cambios y abre **Elegir pantallas**. Marca los destinos y confirma con **Emitir en selección**. La emisión comienza en ese momento y puede encender los televisores o cambiar la entrada. Para programar su inicio puedes usar la acción de Home Assistant `hasscast.countdown`.
+4. Guarda los cambios. Para empezar más tarde usa **Programar inicio**. Para empezar ahora, en **Emisión inmediata** pulsa **Elegir pantallas**, marca los destinos y confirma con **Emitir en selección**. Ambas opciones pueden encender los televisores o cambiar la entrada al empezar.
 5. A medianoche aparece el saludo durante dos minutos. Después vuelve la presentación anterior o la agenda vigente, o se detiene la emisión si no corresponde ninguna. **Finalizar** permite volver antes. **Detener** interrumpe también la presentación y suspende el horario activo. El reinicio de la app interrumpe la cuenta atrás manual.
 
 El vídeo se genera localmente a 1280 × 720 y 15 fotogramas por segundo. Se comparte un codificador entre todos los destinos. La emisión consume CPU y ancho de banda por receptor. Prueba con tiempo suficiente. Si el reloj del TV se retrasa, ajusta **Adelanto del vídeo en TV** de 0 a 30 segundos antes de emitir. La latencia del búfer puede variar entre receptores. La vista previa no aplica ese adelanto.
+
+### Programar el inicio de fin de año
+
+1. En **Fin de año**, si aún no hay pantallas guardadas, pulsa **Configurar pantallas**. Marca los televisores que quieras tener disponibles y guarda la selección. Puedes dejarlos sin playlist.
+2. Guarda la personalización de la cuenta atrás y pulsa **Programar inicio**. Elige una fecha y hora futuras, anteriores a la medianoche indicada. La propuesta inicial es el 31 de diciembre a las 23:50. Comprueba la zona que se muestra en el formulario.
+3. Marca uno o varios televisores y pulsa **Confirmar programación**. Ningún destino está marcado de antemano. Revisa la fecha, la hora y los nombres en **Inicio programado**. Puedes cerrar el navegador.
+4. Para cambiar la fecha, la hora o los destinos, pulsa **Editar inicio**. Para dejarlo sin efecto, pulsa **Cancelar inicio** y confirma. Si quieres cambiar la zona, cancela el inicio y vuelve a programarlo después de guardar la nueva zona.
+
+La app admite un inicio único para el próximo Año Nuevo. Se guarda localmente y funciona incluso con los horarios semanales suspendidos. El interruptor de la agenda semanal solo afecta a las playlists. El inicio también aparece en **Programación**. La animación usa el último saludo y fondo guardados. La zona queda fijada al confirmar el inicio.
+
+Si la app se reinicia después de la hora de inicio, recupera la emisión antes de medianoche. Si ya pasó la medianoche, omite un inicio pendiente. Un receptor que esté reproduciendo contenido ajeno a HassCast queda fuera de la emisión. Usa **Finalizar** para volver antes a la presentación anterior o al horario vigente. No se vuelve a iniciar en esas pantallas. Puedes comprobar el resultado en **Monitoreo**.
 
 ## Monitoreo
 

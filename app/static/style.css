@@ -1024,3 +1024,36 @@ nav button {
     min-width: 0;
   }
 }
+.yearPlan .row {
+  flex-wrap: wrap;
+}
+.yearPlan h2 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.yearPlan h2 .glyph {
+  color: var(--accent);
+}
+.yearSummary {
+  padding: 12px 14px;
+  background: var(--tint);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.yearSummary b {
+  color: var(--accent);
+}
+.yearSummary small {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
+}
+.yearPlan .yearSummary {
+  margin: 14px 0;
+}
+.schedule-state .yearSummary {
+  margin-top: 6px;
+  padding: 0;
+  background: transparent;
+}

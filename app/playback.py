@@ -127,6 +127,14 @@ class Engine:
             None,
         )
 
+    def countdown_event(self):
+        plan = self.lib.config["countdown_schedule"]
+        if plan:
+            return plan["event"]
+        return self.current_event() or target(
+            self.lib.config["countdown"], self.zone, self.clock()
+        )
+
     def background(self, config):
         return (
             self.lib.file(config["background"], "hd") if config["background"] else None
@@ -266,12 +274,11 @@ class Engine:
             )
         synchronization(self.sessions, status, self.devices, now)
         return dict(
-            new_year=self.current_event()
-            or (
-                target(self.lib.config["countdown"], self.zone, self.clock())
-                if self.zone or self.lib.config["countdown"]["zone"]
-                else None
-            ),
+            new_year=self.countdown_event()
+            if self.zone
+            or self.lib.config["countdown"]["zone"]
+            or self.lib.config["countdown_schedule"]
+            else None,
             history_version=self.history.version,
             **self.lib.config,
             images=self.lib.images,
@@ -302,6 +309,7 @@ class Engine:
         self.event(e, "error", self.errors[e])
 
     def expire(self, e):
+        self.retire_countdown(e)
         self.temporary.pop(e, None)
         self.sessions.pop(e, None)
         self.last.pop(e, None)
@@ -335,6 +343,68 @@ class Engine:
             raise ValueError("No se pudo verificar la zona horaria de Home Assistant.")
         self.lib.save(automatic=enabled)
 
+    def begin_temporary(self, e, now, duration, live_event, image=None):
+        previous = self.temporary[e][1] if e in self.temporary else self.sessions.get(e)
+        self.temporary[e] = (now + duration, previous)
+        self.sessions[e] = Timeline(
+            {
+                "id": None,
+                "shuffle": False,
+                "duration": duration,
+                "live": live_event,
+                "name": f"Fin de año · {live_event['year']}"
+                if live_event
+                else "Imagen temporal",
+                "items": [
+                    {
+                        "id": image,
+                        "duration": duration,
+                    }
+                ],
+            },
+            now,
+        )
+        self.last.pop(e, None)
+
+    def retire_countdown(self, e):
+        """Manual overrides and busy receivers must never be automatically reclaimed."""
+        plan = self.lib.config["countdown_schedule"]
+        if not plan or not plan["started"] or e not in plan["targets"]:
+            return
+        remaining = [screen for screen in plan["targets"] if screen != e]
+        self.lib.save(
+            countdown_schedule={**plan, "targets": remaining} if remaining else None
+        )
+
+    def scheduled_countdown(self, e):
+        plan = self.lib.config["countdown_schedule"]
+        if not plan or e not in plan["targets"]:
+            return
+        wall = self.clock()
+        if wall < plan["start"]:
+            return
+        event = plan["event"]
+        if wall >= event["midnight"]:
+            self.lib.save(countdown_schedule=None)
+            if not plan["started"]:
+                for screen in plan["targets"]:
+                    self.event(
+                        screen, "session", "Inicio omitido al pasar la medianoche"
+                    )
+            return
+        if not plan["started"]:
+            self.lib.save(countdown_schedule={**plan, "started": True})
+        current = self.sessions.get(e)
+        if current and current.playlist.get("live") == event:
+            return
+        self.clear_retry(e)
+        self.blocked.pop(e, None)
+        self.begin_temporary(
+            e, self.monotonic(), event["midnight"] + CELEBRATION - wall, event
+        )
+        self.sessions[e].playlist["scheduled"] = True
+        self.event(e, "session", "Inicio programado de fin de año")
+
     async def control(self, d):
         targets = list(dict.fromkeys(d["targets"]))
         cfg = self.lib.config
@@ -367,9 +437,7 @@ class Engine:
                 raise ValueError("Actualiza los dispositivos Cast.")
         live_event = None
         if action == "countdown":
-            live_event = self.current_event() or target(
-                cfg["countdown"], self.zone, self.clock()
-            )
+            live_event = self.countdown_event()
             duration = live_event["midnight"] + CELEBRATION - self.clock()
             if duration <= 0:
                 raise ValueError("La celebración ya terminó.")
@@ -427,36 +495,20 @@ class Engine:
         for e in targets:
             self.clear_retry(e)
             self.blocked.pop(e, None)
+            if action in ("return", "stop", "image", "play", "auto"):
+                self.retire_countdown(e)
             if action in ("play", "stop", "auto"):
                 self.temporary.pop(e, None)
             if action == "return":
                 self.temporary[e] = (now, self.temporary[e][1])
             elif action in ("image", "countdown"):
-                previous = (
-                    self.temporary[e][1]
-                    if e in self.temporary
-                    else self.sessions.get(e)
-                )
-                self.temporary[e] = (now + duration, previous)
-                self.sessions[e] = Timeline(
-                    {
-                        "id": None,
-                        "shuffle": False,
-                        "duration": duration,
-                        "live": live_event,
-                        "name": f"Fin de año · {live_event['year']}"
-                        if live_event
-                        else "Imagen temporal",
-                        "items": [
-                            {
-                                "id": None if live_event else d["image"],
-                                "duration": duration,
-                            }
-                        ],
-                    },
+                self.begin_temporary(
+                    e,
                     now,
+                    duration,
+                    live_event,
+                    d.get("image") if action == "image" else None,
                 )
-                self.last.pop(e, None)
             elif action == "play":
                 pid = screens[e]["playlist"]
                 session = Timeline(lists[pid], now, orders.get(pid, []))
@@ -561,6 +613,16 @@ class Engine:
         async with self.locks.setdefault(e, asyncio.Lock()):
             if e not in self.lib.config["screens"]:
                 return
+            self.scheduled_countdown(e)
+            current = self.sessions.get(e)
+            if (
+                current
+                and current.playlist.get("scheduled")
+                and e not in self.last
+                and self.clock() >= current.playlist["live"]["midnight"]
+            ):
+                # Do not wake a late receiver for a countdown that it missed.
+                self.temporary[e] = (self.monotonic(), self.temporary[e][1])
             await self.reconcile(e, follow)
             now = self.monotonic()
             if now < self.retry.get(e, 0):
@@ -668,6 +730,12 @@ class Engine:
                     return
                 now = self.monotonic()
                 if self.sessions.get(e) is not session or now >= self.temporary[e][0]:
+                    return
+                if (
+                    session.playlist.get("scheduled")
+                    and e not in self.last
+                    and self.clock() >= event["midnight"]
+                ):
                     return
                 revision = str(self.live.sequence)
                 quality = "live"

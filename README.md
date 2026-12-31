@@ -21,7 +21,7 @@ En HACS o Marketplace agrega este mismo repositorio como **Integración** y desc
 
 ## Fin de año y monitoreo
 
-En **Fin de año** elige la zona horaria, la imagen de fondo y el mensaje. **Simular medianoche** reproduce la animación solo en el panel. Para emitir selecciona una o varias pantallas y confirma el envío. La app genera localmente un vídeo HLS silencioso con FFmpeg y H.264. Usa las fuentes [Cinzel](app/fonts/Cinzel-OFL.txt) y [Montserrat](app/fonts/Montserrat-OFL.txt) bajo la licencia SIL Open Font License.
+En **Fin de año** elige la zona horaria, la imagen de fondo y el mensaje. **Simular medianoche** reproduce la animación solo en el panel. En **Programar inicio** elige una fecha, una hora y uno o varios televisores. El inicio es único y se puede editar o cancelar. Consulta la [guía de programación de fin de año](app/DOCS.md#programar-el-inicio-de-fin-de-año). La app genera localmente un vídeo HLS silencioso con FFmpeg y H.264. Usa las fuentes [Cinzel](app/fonts/Cinzel-OFL.txt) y [Montserrat](app/fonts/Montserrat-OFL.txt) bajo la licencia SIL Open Font License.
 
 ![Vista previa de fin de año](docs/contador.png)
 

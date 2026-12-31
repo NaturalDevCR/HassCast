@@ -4,6 +4,7 @@ import asyncio
 import io
 import logging
 import random
+import secrets
 import tempfile
 import time
 from datetime import datetime
@@ -54,6 +55,43 @@ def target(config, ha_zone, wall):
         year = now.year
     return dict(
         zone=zone.key, year=year, midnight=datetime(year, 1, 1, tzinfo=zone).timestamp()
+    )
+
+
+def schedule(d, cfg, ha_zone, wall):
+    """Pin both instants to the zone shown when the user confirmed the start."""
+    plan = cfg["countdown_schedule"]
+    event = plan["event"] if plan else target(cfg["countdown"], ha_zone, wall)
+    if event["zone"] != d["zone"]:
+        raise ValueError("La zona horaria cambió. Vuelve a abrir el formulario.")
+    targets = d["targets"]
+    if (
+        not isinstance(targets, list)
+        or not targets
+        or any(e not in cfg["screens"] for e in targets)
+    ):
+        raise ValueError("Elige al menos una pantalla configurada.")
+    value = f"{d['date']} {d['time']}"
+    try:
+        local = datetime.strptime(value, "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise ValueError("Elige una fecha y una hora válidas.") from None
+    zone = ZoneInfo(event["zone"])
+    start = local.replace(tzinfo=zone).timestamp()
+    if datetime.fromtimestamp(start, zone).strftime("%Y-%m-%d %H:%M") != value:
+        raise ValueError("La hora indicada no existe en esta zona.")
+    if local.replace(tzinfo=zone, fold=1).timestamp() != start:
+        raise ValueError("La hora se repite por el cambio de horario. Elige otra.")
+    if not wall < start < event["midnight"]:
+        raise ValueError("Elige una hora futura anterior a la medianoche de Año Nuevo.")
+    return dict(
+        id=secrets.token_hex(12),
+        start=start,
+        event=event,
+        date=d["date"],
+        time=d["time"],
+        targets=list(dict.fromkeys(targets)),
+        started=False,
     )
 
 

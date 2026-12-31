@@ -77,6 +77,7 @@ class Library:
             "rules": {},
             "automatic": False,
             "holds": [],
+            "countdown_schedule": None,
             "countdown": {
                 "zone": "",
                 "background": "",

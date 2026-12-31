@@ -1,3 +1,10 @@
+## 0.5.0
+
+- Inicio único de la cuenta atrás desde **Fin de año**, con fecha, hora y selección de uno o varios televisores. Se usa la zona horaria de la cuenta atrás.
+- Resumen, edición y cancelación del inicio programado. La agenda semanal se controla por separado.
+- Recuperación al reiniciar la app antes de medianoche. Se respetan las paradas manuales y el contenido ajeno.
+- La actualización deja el inicio sin programar. Es compatible con la integración de HACS 0.4.0 y no requiere reiniciar Core.
+
 ## 0.4.0
 
 - Monitoreo de pantallas con historial local filtrable, solicitudes de descarga, confirmaciones, errores, recuperaciones y desfase entre presentaciones.

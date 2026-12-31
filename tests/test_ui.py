@@ -5,6 +5,7 @@ from library import Library
 from playback import Engine
 from server import management
 from test_hasscast import FakeCast, picture
+from test_schedule import at
 
 playwright = pytest.importorskip("playwright.async_api")
 
@@ -12,6 +13,7 @@ playwright = pytest.importorskip("playwright.async_api")
 @pytest.mark.parametrize("width", [390, 1280])
 async def test_interface(tmp_path, width, aiohttp_server):
     engine = Engine(Library(tmp_path / "ui.db"), FakeCast())
+    engine.clock = lambda: at("30T09:00")
     await engine.discover()
     server = await aiohttp_server(management(engine, "127.0.0.1"))
     async with playwright.async_playwright() as pw:
@@ -51,6 +53,10 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await press("Subir")
         await press("Guardar")
         await page.locator("#modal").wait_for(state="hidden")
+        await press("Fin de año")
+        await press("Configurar pantallas")
+        assert not await page.locator("[data-e]:checked").count()
+        await press("Cancelar")
         await press("Pantallas")
         await press("Elegir pantallas")
         await page.locator("#common").select_option(label="Presentación")
@@ -80,6 +86,35 @@ async def test_interface(tmp_path, width, aiohttp_server):
         assert await page.locator("[name=target]:checked").count() == 0
         await press("Cancelar")
         assert not engine.player.calls
+        await press("Ver hora real")
+        await press("Programar inicio")
+        assert await page.locator("[name=target]:checked").count() == 0
+        await page.locator("[name=time]").fill("23:55")
+        await page.locator("[name=target]").last.check()
+        await snap("programar")
+        await press("Confirmar programación")
+        await page.locator("#modal").wait_for(state="hidden")
+        plan = engine.lib.config["countdown_schedule"]
+        assert (
+            len(plan["targets"]) == 1
+            and plan["time"] == "23:55"
+            and plan["event"]["zone"] == "Asia/Tokyo"
+        )
+        await snap("programado")
+        await press("Editar inicio")
+        assert await page.locator("[name=target]:checked").count() == 1
+        await page.locator("[name=target]").first.check()
+        await press("Guardar cambios")
+        await page.locator("#modal").wait_for(state="hidden")
+        assert len(engine.lib.config["countdown_schedule"]["targets"]) == 2
+        await press("Programación")
+        await press("Ver cuenta atrás")
+        await press("Cancelar inicio")
+        await press("Sí, cancelar inicio")
+        await page.locator("#modal").wait_for(state="hidden")
+        assert (
+            engine.lib.config["countdown_schedule"] is None and not engine.player.calls
+        )
         await press("Programación")
         await press("Nuevo horario")
         await page.locator("[name=name]").fill("Desayuno")

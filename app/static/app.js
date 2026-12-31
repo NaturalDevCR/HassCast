@@ -371,8 +371,11 @@ function planner() {
       data.timezone || "Zona horaria de Home Assistant pendiente",
       btn("rule", "plus", "Nuevo horario", "", "primary"),
     ) +
-    `<article class="row schedule-state"><div><b>${data.automatic ? "Programación activa" : "Programación desactivada"}</b><small>${data.automatic ? "Los horarios habilitados pueden iniciar la reproducción." : "Puedes preparar horarios sin enviar contenido a ningún TV."}</small></div>
+    `<article class="row schedule-state"><div><b>${data.automatic ? "Agenda semanal activa" : "Agenda semanal desactivada"}</b><small>${data.automatic ? "Los horarios habilitados pueden iniciar la reproducción." : "Puedes preparar horarios sin enviar contenido a ningún TV."}</small></div>
  ${btn("automatic", data.automatic ? "pause" : "play", data.automatic ? "Desactivar programación" : "Activar programación", "", "secondary", !data.automatic && (!active.length || !data.timezone) ? "disabled" : "")}</article>` +
+    (data.countdown_schedule
+      ? `<article class="row schedule-state"><div><b>Fin de año · ${data.countdown_schedule.started ? "En curso" : "Inicio independiente de la agenda"}</b>${yearSummary(data.countdown_schedule)}</div>${btn("page", "timer", "Ver cuenta atrás", "7", "secondary")}</article>`
+      : "") +
     calendar() +
     `<div class="row heading schedules"><h2>Horarios y listas predeterminadas</h2><small>${active.length} de ${rules.length} habilitados</small></div>` +
     (rules.length
@@ -717,7 +720,8 @@ function yearPage() {
  <img id="animation" alt="Cuenta atrás animada">
  <p id="eventTime">Preparando la animación…</p>
  <div class="tools">${btn("demo", "timer", "Simular medianoche", "", "secondary")}<small>Solo en este panel</small></div></article>
- <article class="sendYear"><h2>Emisión en televisores</h2><p>El saludo dura dos minutos. Después vuelve la presentación anterior o el horario vigente.</p>
+ <div id="yearPlan"></div>
+ <article class="sendYear" id="instantYear"><h2>Emisión inmediata</h2><p>El saludo dura dos minutos. Después vuelve la presentación anterior o el horario vigente.</p>
  <div id="yearActions" class="tools"></div></article></div>
  <article><form id="yearForm"><h2>Personalizar</h2><label>Zona horaria<select name="zone">${zoneOptions(c.zone)}</select></label>
  <small>Este ajuste solo afecta a la cuenta atrás.</small>
@@ -742,12 +746,75 @@ function zoneOptions(selected) {
       .join("")
   );
 }
+function yearSummary(plan) {
+  const [y, m, d] = plan.date.split("-");
+  const names = plan.targets.map((e) => data.screens[e]?.name || e).join(", ");
+  return `<div class="yearSummary"><b>${esc(d + "/" + m + "/" + y + " · " + plan.time)}</b><small>${esc(plan.event.zone)} · ${esc(names)}</small></div>`;
+}
+function yearPlanCard() {
+  const p = data.countdown_schedule;
+  const active = val(data.status).some((s) => s.countdown);
+  if (p?.started || (!p && active)) return "";
+  const configured = keys(data.screens).length;
+  return `<article class="sendYear yearPlan"><div class="row"><h2>${icon("calendar-days")} Inicio programado</h2><span class="badge ${p ? "ok" : ""}">${p ? "Programado" : "Sin programar"}</span></div>
+ ${p ? yearSummary(p) : `<p>${configured ? "Elige la fecha, la hora y los televisores para una única emisión." : "Añade los televisores para elegir una fecha y hora de inicio. Puedes guardarlos sin playlist."}</p>`}
+ <div class="tools">${p ? btn("planYear", "pencil", "Editar inicio", "", "secondary") + btn("cancelYear", "x", "Cancelar inicio", "", "ghost") : configured ? btn("planYear", "clock", "Programar inicio", "", "primary") : btn("assign", "monitor", "Configurar pantallas", "", "secondary")}</div></article>`;
+}
+function yearChoices(selected = [], ids = keys(data.screens)) {
+  return ids
+    .map(
+      (e) =>
+        `<label class="pick"><input type="checkbox" name="target" value="${esc(e)}" ${selected.includes(e) ? "checked" : ""}><span>${esc(data.screens[e].name)}<small>${esc(e)}</small></span>${status(e)}</label>`,
+    )
+    .join("");
+}
+function planYear(cancel) {
+  const p = data.countdown_schedule;
+  if (cancel && p) {
+    form(
+      "¿Cancelar el inicio programado?",
+      yearSummary(p) + "<p>La cuenta atrás no se iniciará automáticamente.</p>",
+      async () => {
+        await cmd({ action: "cancel_countdown", id: p.id });
+        toast("Inicio cancelado");
+      },
+      "Sí, cancelar inicio",
+    );
+    return;
+  }
+  if (editing) return toast("Guarda los cambios antes de programar.");
+  const event = p?.event || data.new_year;
+  if (!event) return toast("Guarda primero una zona horaria válida.");
+  const last = event.year - 1 + "-12-31";
+  const f = form(
+    p ? "Editar inicio" : "Programar inicio",
+    `<div class="yearSummary"><b>Año Nuevo ${event.year} · ${esc(event.zone)}</b><small>La hora corresponde a la zona de la cuenta atrás.</small></div>
+ <div class="fields"><label>Fecha de inicio<input type="date" name="date" required max="${last}" value="${p?.date || last}"></label><label>Hora de inicio<input type="time" name="time" required step="60" value="${p?.time || "23:50"}"></label></div>
+ <b>Televisores</b>${yearChoices(p?.targets)}
+ <small>Inicio único, incluso con la agenda semanal apagada. A la hora elegida, Cast puede encender estos televisores o cambiar su entrada.</small>`,
+    async (d) => {
+      const targets = new FormData(f).getAll("target");
+      if (!targets.length) throw Error("Elige al menos una pantalla.");
+      await cmd({
+        action: "schedule_countdown",
+        id: p?.id || null,
+        zone: event.zone,
+        date: d.date,
+        time: d.time,
+        targets,
+      });
+      toast("Inicio programado");
+    },
+    p ? "Guardar cambios" : "Confirmar programación",
+  );
+}
+
 function yearButtons() {
+  $("#yearPlan").innerHTML = yearPlanCard();
+  $("#instantYear").hidden = !keys(data.screens).length;
   const active = keys(data.status).filter((e) => data.status[e].countdown);
   $("#yearActions").innerHTML =
-    (keys(data.screens).length
-      ? btn("chooseYear", "cast", "Elegir pantallas", "", "primary")
-      : btn("page", "monitor", "Configurar pantallas", "1", "secondary")) +
+    btn("chooseYear", "cast", "Elegir pantallas", "", "secondary") +
     (active.length
       ? btn("endYear", "square", "Finalizar (" + active.length + ")")
       : "");
@@ -792,12 +859,7 @@ function sendYear(end) {
   const f = form(
     end ? "Finalizar cuenta atrás" : "Emitir cuenta atrás",
     `<p>${end ? "Las pantallas elegidas volverán a la presentación anterior o al horario vigente." : esc("Año " + event?.year + " · " + event?.zone + ". Emitir puede encender el televisor o cambiar la entrada.")}</p>` +
-      ids
-        .map(
-          (e) =>
-            `<label class="pick"><input type="checkbox" name="target" value="${esc(e)}"><span>${esc(data.screens[e].name)}<small>${esc(e)}</small></span>${status(e)}</label>`,
-        )
-        .join(""),
+      yearChoices([], ids),
     async () => {
       await cmd({
         action: "control",
@@ -1138,6 +1200,8 @@ document.onclick = async (event) => {
     }
     if (act === "reconnect") showYear();
     if (act === "enlarge") $("#animation").classList.toggle("wide");
+    if (act === "planYear" || act === "cancelYear")
+      planYear(act === "cancelYear");
     if (act === "chooseYear" || act === "endYear") sendYear(act === "endYear");
     if (act === "inspect") {
       hScreen = id;

@@ -68,7 +68,11 @@ def management(engine, trusted="172.30.32.2", mutex=None):
         try:
             data = await socket.receive_json(timeout=10)
             config = countdown.settings(data, lib.images)
-            event = countdown.target(config, engine.zone, engine.clock())
+            event = (
+                engine.countdown_event()
+                if config["zone"] == lib.config["countdown"]["zone"]
+                else countdown.target(config, engine.zone, engine.clock())
+            )
             if previews.locked():
                 raise ValueError("Hay tres vistas previas abiertas.")
             async with previews:
@@ -171,10 +175,30 @@ def management(engine, trusted="172.30.32.2", mutex=None):
             lists = cfg["lists"].copy()
             if action == "discover":
                 await engine.discover()
+            elif action in ("schedule_countdown", "cancel_countdown"):
+                old = cfg["countdown_schedule"]
+                if i != (old["id"] if old else None):
+                    raise ValueError("La programación cambió. Actualiza el panel.")
+                if old and old["started"]:
+                    raise ValueError("La emisión ya empezó. Usa Finalizar.")
+                if action == "schedule_countdown":
+                    if engine.current_event():
+                        raise ValueError("Ya hay una cuenta atrás en curso.")
+                    plan = countdown.schedule(d, cfg, engine.zone, engine.clock())
+                else:
+                    plan = None
+                lib.save(countdown_schedule=plan)
             elif action == "save_countdown":
                 config = countdown.settings(d, lib.images)
                 if engine.current_event() and config != cfg["countdown"]:
                     raise ValueError("Finaliza la cuenta atrás antes de cambiarla.")
+                if (
+                    cfg["countdown_schedule"]
+                    and config["zone"] != cfg["countdown"]["zone"]
+                ):
+                    raise ValueError(
+                        "Cancela el inicio programado antes de cambiar la zona horaria."
+                    )
                 countdown.target(config, engine.zone, engine.clock())
                 lib.save(countdown=config)
             elif action == "automatic":
@@ -266,6 +290,13 @@ def management(engine, trusted="172.30.32.2", mutex=None):
                     }
                 lib.save(screens=screens)
             elif action == "remove":
+                if (
+                    cfg["countdown_schedule"]
+                    and i in cfg["countdown_schedule"]["targets"]
+                ):
+                    raise ValueError(
+                        "Retira la pantalla del inicio de fin de año antes de quitarla."
+                    )
                 if any(i in r["targets"] for r in cfg["rules"].values()):
                     raise ValueError(
                         "Retira la pantalla de los horarios antes de quitarla."
