@@ -9,6 +9,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 from cast import HomeAssistant, private_host
 from library import Library, label, render
 from playback import Engine, Timeline
+from schedule import validate
 
 STATIC = Path(__file__).parent / "static"
 MAX = 20 * 1024 * 1024
@@ -98,6 +99,24 @@ def management(engine, trusted="172.30.32.2"):
             lists = cfg["lists"].copy()
             if action == "discover":
                 await engine.discover()
+            elif action == "automatic":
+                if type(d["enabled"]) is not bool:
+                    raise ValueError("Estado no válido.")
+                if d["enabled"] and not engine.zone:
+                    raise ValueError(
+                        "No se pudo verificar la zona horaria de Home Assistant."
+                    )
+                lib.save(automatic=d["enabled"])
+            elif action in ("rule", "toggle_rule", "delete_rule"):
+                rules = cfg["rules"].copy()
+                if action == "rule":
+                    rule = validate(d, cfg)
+                    rules[rule["id"]] = rule
+                elif action == "delete_rule":
+                    del rules[i]
+                else:
+                    rules[i] = {**rules[i], "enabled": d["enabled"] is True}
+                lib.save(rules=rules)
             elif action == "settings":
                 if engine.sessions:
                     raise ValueError("Detén la reproducción antes de cambiar la red.")
@@ -114,7 +133,7 @@ def management(engine, trusted="172.30.32.2"):
                 start = time.monotonic()
                 order = []
                 for e, t in list(engine.sessions.items()):
-                    if t.playlist["id"] == pid:
+                    if t.playlist["id"] == pid and not t.window:
                         new = Timeline(
                             cfg["lists"][pid],
                             start,
@@ -124,6 +143,10 @@ def management(engine, trusted="172.30.32.2"):
                         engine.sessions[e] = new
                         order = new.order
             elif action == "delete_playlist":
+                if any(r["playlist"] == i for r in cfg["rules"].values()):
+                    raise ValueError(
+                        "Retira la playlist de los horarios antes de eliminarla."
+                    )
                 if any(t.playlist["id"] == i for t in engine.sessions.values()):
                     raise ValueError("Detén esta playlist antes de eliminarla.")
                 del lists[i]
@@ -155,12 +178,17 @@ def management(engine, trusted="172.30.32.2"):
                     }
                 lib.save(screens=screens)
             elif action == "remove":
-                if i in engine.sessions:
+                if any(i in r["targets"] for r in cfg["rules"].values()):
+                    raise ValueError(
+                        "Retira la pantalla de los horarios antes de quitarla."
+                    )
+                if i in engine.sessions or i in engine.leases or i in engine.retry:
                     raise ValueError(
                         "Detén la reproducción antes de quitar la pantalla."
                     )
                 del screens[i]
-                lib.save(screens=screens)
+                lib.save(screens=screens, holds=[e for e in cfg["holds"] if e != i])
+                engine.expire(i)
             elif action == "control":
                 await engine.control(d)
             else:
@@ -231,8 +259,7 @@ async def main():
                 tasks.create_task(engine.run())
                 while True:
                     await asyncio.sleep(180)
-                    if not engine.sessions:
-                        await engine.discover()
+                    await engine.discover()
         finally:
             for runner in runners:
                 await runner.cleanup()

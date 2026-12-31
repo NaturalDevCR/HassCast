@@ -5,10 +5,14 @@ import logging
 import random
 import secrets
 import time
+from copy import copy
 from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError
 from cast import Player, busy, owned
+from schedule import Window, resolve
 
 
 @dataclass
@@ -17,6 +21,15 @@ class Timeline:
     epoch: float
     order: list = field(default_factory=list)
     paused: float | None = None
+    window: Window | None = None
+    adjusted: bool = False
+
+    @classmethod
+    def scheduled(cls, playlist, window, epoch):
+        order = list(range(len(playlist["items"])))
+        if playlist["shuffle"]:
+            random.Random(f"{window.playlist}/{window.start}").shuffle(order)
+        return cls(playlist, epoch, order, window=window)
 
     def __post_init__(self):
         if not self.order:
@@ -39,6 +52,7 @@ class Timeline:
         raise RuntimeError("Tiempo de reproducción inválido")
 
     def move(self, action, now):
+        self.adjusted = True
         if action == "pause":
             if self.paused is None:
                 self.paused = now
@@ -61,8 +75,12 @@ class Ticket:
     image: str
     revision: str
     quality: str
-    expires: float
+    created: float
     fetched: bool = False
+
+    @property
+    def expires(self):
+        return self.created + 300
 
 
 class Engine:
@@ -70,6 +88,16 @@ class Engine:
         self.lib = lib
         self.player = player
         self.ip = ""
+        self.zone = None
+        self.retry = {}
+        self.failures = {}
+        self.blocked = {}
+        self.leases = lib.leases()
+        self._cache_key = None
+        self._cached_rules = None
+        self._windows = {}
+        self.clock = time.time
+        self.monotonic = time.monotonic
         self.devices = {}
         self.sessions = {}
         self.tickets = {}
@@ -87,7 +115,24 @@ class Engine:
     def urls(self, e):
         return {url for url, t in self.tickets.items() if t.entity == e}
 
+    def planned(self, e):
+        cfg = self.lib.config
+        if not cfg["automatic"] or not self.zone or e in cfg["holds"]:
+            return None
+        wall = self.clock()
+        key = (int(wall), self.zone)
+        if self._cache_key != key or self._cached_rules is not cfg["rules"]:
+            self._cached_rules = cfg["rules"]
+            self._windows = resolve(cfg["rules"], self.zone, wall)
+            self._cache_key = key
+        return self._windows.get(e)
+
     async def discover(self):
+        try:
+            self.zone = ZoneInfo(await self.player.timezone())
+        except (ClientError, TimeoutError, ValueError, KeyError, TypeError):
+            # Retain the last verified timezone through brief HA outages.
+            pass
         try:
             ids = await self.player.discover()
             self.devices = {
@@ -113,11 +158,11 @@ class Engine:
                 content="",
             )
         self.devices[e] = s
-        self.checked[e] = time.monotonic()
+        self.checked[e] = self.monotonic()
         return s
 
     def snapshot(self):
-        now = time.monotonic()
+        now = self.monotonic()
         status = {}
         for e in self.lib.config["screens"]:
             session = self.sessions.get(e)
@@ -128,13 +173,16 @@ class Engine:
             current = bool(
                 ticket
                 and ticket.image == item
-                and ticket.revision == self.lib.images[item]["rev"]
+                and ticket.revision == self.lib.images.get(item, {}).get("rev")
             )
             status[e] = dict(
                 mode=("paused" if session.paused is not None else "playing")
                 if session
                 else "stopped",
                 image=item,
+                playlist=session.playlist["id"] if session else None,
+                rule=session.window.rule if session and session.window else None,
+                retries=self.failures.get(e, 0),
                 confirmed=current
                 and state.get("content") == url
                 and state.get("state") in ("playing", "paused"),
@@ -151,17 +199,55 @@ class Engine:
                 for e, d in self.devices.items()
             },
             warning=self.discovery_error,
+            timezone=self.zone.key if self.zone else "",
+            today=datetime.fromtimestamp(self.clock(), self.zone).date().isoformat()
+            if self.zone
+            else None,
         )
+
+    def clear_retry(self, e):
+        self.retry.pop(e, None)
+        self.failures.pop(e, None)
+        self.errors.pop(e, None)
+
+    def defer(self, e, message):
+        n = self.failures.get(e, 0) + 1
+        delay = min(60, 5 * 2 ** min(n - 1, 4))
+        self.failures[e] = n
+        self.retry[e] = self.monotonic() + delay
+        self.errors[e] = f"{message} Nuevo intento en {delay} s."
 
     def expire(self, e):
         self.sessions.pop(e, None)
         self.last.pop(e, None)
         self.tickets = {u: t for u, t in self.tickets.items() if t.entity != e}
+        self.clear_retry(e)
+        if e in self.leases:
+            self.lib.lease(e)
+            del self.leases[e]
+
+    def known_urls(self, e, state):
+        urls = self.urls(e)
+        prefix = self.leases.get(e)
+        if prefix and state["content"].startswith(prefix):
+            urls.add(state["content"])
+        return urls
+
+    def hold(self, targets, enabled):
+        cfg = self.lib.config
+        holds = set(cfg["holds"])
+        if enabled:
+            holds.update(targets)
+        else:
+            holds.difference_update(targets)
+        if holds != set(cfg["holds"]):
+            self.lib.save(holds=sorted(holds))
 
     async def control(self, d):
         targets = list(dict.fromkeys(d["targets"]))
-        screens = self.lib.config["screens"].copy()
-        lists = self.lib.config["lists"]
+        cfg = self.lib.config
+        screens = cfg["screens"].copy()
+        lists = cfg["lists"]
         action = d["command"]
         if not targets or any(e not in screens for e in targets):
             raise ValueError("Selecciona una pantalla configurada.")
@@ -176,116 +262,222 @@ class Engine:
                     raise ValueError("Selecciona una playlist.")
                 screens[e] = {**screens[e], "playlist": pid}
             self.lib.save(screens=screens)
+        elif action == "auto":
+            if not cfg["automatic"] or not self.zone:
+                raise ValueError("Activa la programación con una zona horaria válida.")
+            self.hold(targets, False)
         elif action != "stop" and (
-            action not in ("pause", "resume", "next", "previous", "restart")
+            action not in ("pause", "resume", "next", "previous", "restart", "sync")
             or any(e not in self.sessions for e in targets)
         ):
             raise ValueError("Inicia la reproducción en las pantallas seleccionadas.")
-        now = time.monotonic()
+        if action == "sync":
+            leader = self.sessions[targets[0]]
+            if len(targets) < 2 or any(
+                self.sessions[e].playlist["id"] != leader.playlist["id"]
+                for e in targets
+            ):
+                raise ValueError(
+                    "Selecciona dos o más pantallas con la misma playlist activa."
+                )
+        if action in ("play", "stop") and cfg["automatic"]:
+            self.hold(targets, True)
+        now = self.monotonic()
         orders = {}
         for e in targets:
-            self.errors.pop(e, None)
+            self.clear_retry(e)
+            self.blocked.pop(e, None)
             if action == "play":
                 pid = screens[e]["playlist"]
                 session = Timeline(lists[pid], now, orders.get(pid, []))
                 orders[pid] = session.order
                 self.sessions[e] = session
                 self.last.pop(e, None)
-            elif action != "stop":
+            elif action == "sync":
+                other = copy(leader)
+                other.window = self.sessions[e].window
+                other.adjusted = True
+                self.sessions[e] = other
+            elif action not in ("stop", "auto"):
                 self.sessions[e].move(action, now)
         if action == "stop":
             await asyncio.gather(*(self.stop(e) for e in targets))
         else:
-            await asyncio.gather(*(self.tick(e) for e in targets))
+            await asyncio.gather(
+                *(self.tick(e, follow=action == "auto") for e in targets)
+            )
 
     async def stop(self, e):
         self.sessions.pop(e, None)
         async with self.locks.setdefault(e, asyncio.Lock()):
-            try:
-                if self.urls(e) and owned(await self.refresh(e), self.urls(e)):
-                    await self.player.stop(e)
-            except (TimeoutError, ClientError, ValueError):
-                self.errors[e] = "No se pudo confirmar la parada en el receptor."
-            finally:
-                self.expire(e)
+            await self.finish(e)
 
-    async def tick(self, e):
+    async def finish(self, e):
+        """Stop only a session attributable to this screen. Retry a lost connection."""
+        self.sessions.pop(e, None)
+        if self.urls(e) or e in self.leases:
+            state = await self.refresh(e)
+            if state["state"] in ("unavailable", "unknown"):
+                self.defer(e, "Parada pendiente por desconexión.")
+                return
+            if owned(state, self.known_urls(e, state)):
+                try:
+                    await self.player.stop(e)
+                except (TimeoutError, ClientError, ValueError):
+                    self.defer(e, "No se confirmó la parada.")
+                    return
+        self.expire(e)
+
+    async def reconcile(self, e, follow=False):
+        window = self.planned(e)
+        session = self.sessions.get(e)
+        if session and not session.window and not follow:
+            return
+        if not window:
+            if not self.zone and self.lib.config["automatic"] and not follow:
+                return
+            self.blocked.pop(e, None)
+            if session or (
+                e in self.leases and self.monotonic() >= self.retry.get(e, 0)
+            ):
+                await self.finish(e)
+            return
+        if self.blocked.get(e) == window.key and not follow:
+            return
+        self.blocked.pop(e, None)
+        epoch = self.monotonic() - (self.clock() - window.start)
+        playlist = self.lib.config["lists"][window.playlist]
+        if (
+            not session
+            or follow
+            or session.window != window
+            or session.playlist is not playlist
+            or (not session.adjusted and abs(session.epoch - epoch) > 1)
+        ):
+            self.sessions[e] = Timeline.scheduled(playlist, window, epoch)
+            self.clear_retry(e)
+
+    async def tick(self, e, follow=False):
         async with self.locks.setdefault(e, asyncio.Lock()):
-            now = time.monotonic()
+            if e not in self.lib.config["screens"]:
+                return
+            await self.reconcile(e, follow)
+            now = self.monotonic()
+            if now < self.retry.get(e, 0):
+                return
             session = self.sessions.get(e)
             if not session:
-                if e in self.devices and now - self.checked.get(e, 0) > 20:
+                if e in self.retry:
+                    await self.finish(e)
+                elif e in self.devices and now - self.checked.get(e, 0) > 20:
                     await self.refresh(e)
                 return
-            item = session.current(now)[1]
-            revision = self.lib.images[item]["rev"]
-            quality = self.lib.config["screens"][e]["quality"]
             previous = self.tickets.get(self.last.get(e))
-            changed = not previous or (
-                previous.image,
-                previous.revision,
-                previous.quality,
-            ) != (item, revision, quality)
-            if not changed and now - self.checked.get(e, 0) < 5:
+
+            def changed(at):
+                item = session.current(at)[1]
+                return not previous or (
+                    previous.image,
+                    previous.revision,
+                    previous.quality,
+                ) != (
+                    item,
+                    self.lib.images[item]["rev"],
+                    self.lib.config["screens"][e]["quality"],
+                )
+
+            if (
+                not changed(now)
+                and now - self.checked.get(e, 0) < 5
+                and not self.failures.get(e)
+            ):
                 return
-            if self.errors.get(e) and now - self.checked.get(e, 0) < 10:
-                return
-            if not self.base:
-                self.errors[e] = "Configura la IP local de Home Assistant."
-                return
-            if e not in self.devices:
-                self.errors[e] = "Entidad Cast no disponible."
+            if not self.base or e not in self.devices:
+                self.defer(e, "Sin dirección local o entidad Cast.")
                 return
             state = await self.refresh(e)
             if self.sessions.get(e) is not session:
                 return
+            if session.window and session.window != self.planned(e):
+                return
+            now = self.monotonic()
             if state["state"] in ("unavailable", "unknown"):
-                self.errors[e] = "Sin conexión. Se volverá a comprobar."
+                self.defer(e, "Sin conexión.")
                 self.last.pop(e, None)
                 return
-            if busy(state, self.urls(e)):
+            urls = self.known_urls(e, state)
+            if busy(state, urls):
+                if session.window:
+                    self.blocked[e] = session.window.key
                 self.expire(e)
-                self.errors[e] = "Otro contenido activo. HassCast se detuvo."
+                self.errors[e] = "Otro contenido activo. HassCast cedió la pantalla."
                 return
-            if previous and state["state"] == "off" and not owned(state, self.urls(e)):
-                self.expire(e)
-                self.errors[e] = "Sesión Cast cerrada. Pulsa reproducir para volver."
-                return
-            if not changed:
-                if not previous.fetched and now > previous.expires - 280:
-                    self.errors[e] = (
-                        "Descarga sin confirmar. Revisa la IP y el puerto entre redes."
-                    )
-                return
-            url = f"{self.base}/cast/{secrets.token_urlsafe(24)}.jpg"
-            self.tickets[url] = Ticket(e, item, revision, quality, now + 300)
+            # Re-read the timeline after the HA round trip, even after a long outage.
+            if previous and not owned(state, urls):
+                if now < previous.created + 10:
+                    return
+                if not self.failures.get(e):
+                    self.defer(e, "Sesión Cast interrumpida.")
+                    return
+            elif not changed(now):
+                stale = state["content"] != self.last.get(e)
+                if not stale and (
+                    previous.fetched or state["state"] in ("playing", "paused")
+                ):
+                    self.clear_retry(e)
+                    return
+                if now < previous.created + 20:
+                    return
+                if not self.failures.get(e):
+                    self.defer(e, "Imagen sin confirmar. Revisa la red.")
+                    return
+            item = session.current(now)[1]
+            revision = self.lib.images[item]["rev"]
+            quality = self.lib.config["screens"][e]["quality"]
+            if session.window and (
+                e not in self.leases
+                or not self.leases[e].startswith(self.base + "/cast/")
+            ):
+                prefix = f"{self.base}/cast/{secrets.token_urlsafe(18)}-"
+                self.lib.lease(e, prefix)
+                self.leases[e] = prefix
+            if not session.window and e in self.leases:
+                self.lib.lease(e)
+                del self.leases[e]
+            prefix = self.leases.get(e, f"{self.base}/cast/")
+            url = f"{prefix}{secrets.token_urlsafe(24)}.jpg"
+            self.tickets[url] = Ticket(e, item, revision, quality, now)
             try:
                 await self.player.show(e, url)
                 self.last[e] = url
-                self.errors.pop(e, None)
+                self.clear_retry(e)
             except (ClientError, TimeoutError, ValueError):
-                self.errors[e] = "Home Assistant no confirmó el envío. Reintentando."
+                self.defer(e, "Home Assistant no confirmó el envío.")
 
     async def run(self):
         tasks = {}
-        while True:
-            now = time.monotonic()
-            self.tickets = {
-                u: t
-                for u, t in self.tickets.items()
-                if t.expires > now or u in self.last.values()
-            }
-            for e in list(tasks):
-                if tasks[e].done():
-                    try:
-                        tasks.pop(e).result()
-                    except Exception:
-                        logging.getLogger(__name__).exception(
-                            "Error al actualizar una pantalla"
-                        )
-                        self.expire(e)
-                        self.errors[e] = "Error de reproducción."
-            for e in self.lib.config["screens"]:
-                if e not in tasks:
-                    tasks[e] = asyncio.create_task(self.tick(e))
-            await asyncio.sleep(0.5)
+        try:
+            while True:
+                now = self.monotonic()
+                self.tickets = {
+                    u: t
+                    for u, t in self.tickets.items()
+                    if t.expires > now or u in self.last.values()
+                }
+                for e in list(tasks):
+                    if tasks[e].done():
+                        try:
+                            tasks.pop(e).result()
+                        except Exception:
+                            logging.getLogger(__name__).exception(
+                                "Error al actualizar una pantalla"
+                            )
+                            self.defer(e, "Error de reproducción.")
+                for e in self.lib.config["screens"]:
+                    if e not in tasks:
+                        tasks[e] = asyncio.create_task(self.tick(e))
+                await asyncio.sleep(0.25)
+        finally:
+            for task in tasks.values():
+                task.cancel()
+            await asyncio.gather(*tasks.values(), return_exceptions=True)

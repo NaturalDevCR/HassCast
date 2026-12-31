@@ -139,7 +139,7 @@ function tools(e) {
 }
 function card([e, s]) {
   const st = data.status[e],
-    p = data.lists[s.playlist],
+    p = data.lists[st.playlist || s.playlist],
     id = st.image || p?.items[0].id;
   const detail = st.confirmed
     ? "Confirmada por Cast"
@@ -149,6 +149,9 @@ function card([e, s]) {
   return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
  <div class="display">${id ? img(id) : icon("monitor")}<span>${st.mode === "stopped" ? (id ? "Vista previa" : "Sin contenido") : st.mode === "paused" ? "En pausa" : detail}</span></div>
  <div class="row"><div><b>${esc(p?.name || "Sin playlist")}</b><small>${esc(data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
+ ${st.rule && data.rules[st.rule] ? `<small>Horario · ${esc(data.rules[st.rule].name)}</small>` : ""}
+ ${data.automatic && data.holds.includes(e) ? "<small>Programación suspendida para esta pantalla</small>" : ""}
+ ${data.automatic && val(data.rules).some((r) => r.targets.includes(e)) ? btn("follow", "calendar-days", "Volver al horario", e, "ghost") : ""}
  ${st.error ? `<p class="warn">${esc(st.error)}</p>` : ""}${tools(e)}</article>`;
 }
 function welcome() {
@@ -282,6 +285,226 @@ function playlists() {
         ))
   );
 }
+let weekOffset = 0;
+const days = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const dayMs = 86400000;
+function calendar() {
+  if (!data.today)
+    return '<p class="warn">Esperando la zona horaria de Home Assistant. Los horarios no se ejecutan sin ella.</p>';
+  const today = Date.parse(data.today),
+    monday =
+      today +
+      dayMs * (weekOffset * 7 - ((new Date(today).getUTCDay() + 6) % 7));
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const dateLabel = (t) =>
+    new Date(t).toLocaleDateString("es", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+      year:
+        new Date(monday).getUTCFullYear() !==
+        new Date(monday + 6 * dayMs).getUTCFullYear()
+          ? "numeric"
+          : undefined,
+    });
+  const dates = days.map((day, i) => {
+    const t = monday + i * dayMs;
+    const slots = [];
+    for (const r of val(data.rules)) {
+      if (r.kind === "default") continue;
+      const applies = (date, n) =>
+        r.kind === "date" ? r.date === iso(date) : r.days.includes(n);
+      const overnight = r.end < r.start;
+      if (overnight && r.end !== "00:00" && applies(t - dayMs, (i + 6) % 7))
+        slots.push({ r, from: "00:00", to: r.end });
+      if (applies(t, i))
+        slots.push({ r, from: r.start, to: overnight ? "24:00" : r.end });
+    }
+    slots.sort(
+      (a, b) => a.from.localeCompare(b.from) || b.r.priority - a.r.priority,
+    );
+    return `<section class="day ${today === t ? "today" : ""}"><div>${day}<strong>${new Date(t).getUTCDate()}</strong></div>
+ ${slots.map(({ r, from, to }) => `<button data-act="rule" data-id="${r.id}" class="slot ${r.enabled ? "" : "disabled"}"><small>${from} – ${to}</small><b>${esc(r.name)}</b><small>${r.enabled ? "P" + r.priority : "Pausado"} · ${r.targets.length} TV</small></button>`).join("") || '<span class="free">—</span>'}</section>`;
+  });
+  return `<article class="calendar"><div class="row"><h2>${dateLabel(monday)} – ${dateLabel(monday + 6 * dayMs)}${new Date(monday).getUTCFullYear() === new Date(monday + 6 * dayMs).getUTCFullYear() ? " · " + new Date(monday).getUTCFullYear() : ""}</h2><div class="tools">${ib("week", "chevron-left", "Semana anterior", "-1")}${btn("week", "calendar-days", "Hoy", "0", "ghost")}${ib("week", "chevron-right", "Semana siguiente", "1")}</div></div><div class="week">${dates.join("")}</div></article>`;
+}
+function planner() {
+  const rules = val(data.rules),
+    active = rules.filter((r) => r.enabled);
+  return (
+    head(
+      "Programación",
+      data.timezone || "Zona horaria de Home Assistant pendiente",
+      btn("rule", "plus", "Nuevo horario", "", "primary"),
+    ) +
+    `<article class="row schedule-state"><div><b>${data.automatic ? "Programación activa" : "Programación desactivada"}</b><small>${data.automatic ? "Los horarios habilitados pueden iniciar la reproducción." : "Puedes preparar horarios sin enviar contenido a ningún TV."}</small></div>
+ ${btn("automatic", data.automatic ? "pause" : "play", data.automatic ? "Desactivar programación" : "Activar programación", "", "secondary", !data.automatic && (!active.length || !data.timezone) ? "disabled" : "")}</article>` +
+    calendar() +
+    `<div class="row heading schedules"><h2>Horarios y listas predeterminadas</h2><small>${active.length} de ${rules.length} habilitados</small></div>` +
+    (rules.length
+      ? rules
+          .map((r) => {
+            const names = r.targets
+              .map((e) => data.screens[e]?.name)
+              .join(", ");
+            const when =
+              r.kind === "default"
+                ? "Fuera de horario"
+                : (r.kind === "date"
+                    ? r.date
+                    : r.days.map((n) => days[n]).join(", ")) +
+                  " · " +
+                  r.start +
+                  " – " +
+                  r.end +
+                  (r.end < r.start ? " (+1 día)" : "");
+            return `<article class="row line"><div class="rule-info"><b>${esc(r.name)}</b><small>${esc(when)} · Prioridad ${r.priority}</small></div><div class="rule-info"><b>${esc(data.lists[r.playlist].name)}</b><small>${esc(names)}</small></div><div class="tools">${btn("toggle_rule", r.enabled ? "circle-check" : "pause", r.enabled ? "Habilitado" : "Pausado", r.id, r.enabled ? "secondary" : "ghost")}${ib("rule", "pencil", "Editar horario", r.id)}${ib("delete_rule", "trash-2", "Eliminar horario", r.id)}</div></article>`;
+          })
+          .join("")
+      : empty(
+          "calendar-days",
+          "Aún no hay horarios",
+          "Elige una playlist y una o varias pantallas para preparar tu primera semana.",
+          btn("rule", "plus", "Crear horario", "", "secondary"),
+        ))
+  );
+}
+function ruleEditor(id) {
+  if (!keys(data.screens).length || !keys(data.lists).length) {
+    const n = keys(data.lists).length ? 1 : 3;
+    form(
+      "Prepara el contenido",
+      "<p>Para crear un horario necesitas una playlist y al menos una pantalla configurada.</p>",
+      () => {
+        page = n;
+        draw();
+      },
+      n === 1 ? "Ir a Pantallas" : "Ir a Playlists",
+    );
+    return;
+  }
+  const r = data.rules[id] || {
+    kind: "weekly",
+    days: [0, 1, 2, 3, 4],
+    start: "08:00",
+    end: "18:00",
+    date: data.today,
+    priority: 10,
+    targets: [],
+    enabled: false,
+  };
+  const groups = [
+    ...new Set(
+      val(data.screens)
+        .map((s) => s.group)
+        .filter(Boolean),
+    ),
+  ];
+  const f = form(
+    id ? "Editar horario" : "Nuevo horario",
+    `
+ <label>Nombre del horario<input name="name" required maxlength="100" placeholder="Ej. Desayuno" value="${esc(r.name)}"></label>
+ <div class="fields"><label>Frecuencia<select name="kind">${opt("weekly", "Semanal", r.kind) + opt("date", "Fecha concreta", r.kind) + opt("default", "Predeterminada", r.kind)}</select></label>
+ <label>Playlist<select required name="playlist">${listOpts(r.playlist, "Elige una playlist")}</select></label></div>
+ <div id="weekly"><b>Días de inicio</b><div class="dayPicker">${days.map((day, i) => `<label><input type="checkbox" name="days" value="${i}" ${r.days?.includes(i) ? "checked" : ""}><span>${day}</span></label>`).join("")}</div></div>
+ <label id="specific">Fecha de inicio<input type="date" name="date" value="${r.date || data.today || ""}" required></label>
+ <div class="fields" id="times"><label>Inicio<input type="time" name="start" value="${r.start || "08:00"}" required></label><label>Fin<input type="time" name="end" value="${r.end || "18:00"}" required></label></div>
+ <small id="scheduleHint"></small>
+ <label>Prioridad<input name="priority" type="number" min="0" max="100" value="${r.priority}" required></label>
+ <small>Gana el número más alto. En caso de empate se aplica el inicio más reciente y después el último horario creado.</small>
+ <b>Pantallas</b>${groups.length ? `<label>Marcar grupo<select id="chooseGroup">${opt("", "Selección individual", "") + groups.map((g) => opt(g, g)).join("")}</select></label>` : ""}
+ ${entries(data.screens)
+   .map(
+     ([e, s]) =>
+       `<label class="pick"><input type="checkbox" name="targets" value="${esc(e)}" ${r.targets.includes(e) ? "checked" : ""}>${esc(s.name)}<small>${esc(s.group)}</small></label>`,
+   )
+   .join("")}
+ <label class="pick"><input name="enabled" type="checkbox" ${r.enabled ? "checked" : ""}>Habilitar este horario</label>
+ <small>${data.automatic ? "Un horario habilitado puede iniciar la reproducción al guardar." : "La programación general está desactivada. Guardar no envía contenido."}</small>`,
+    async (d) => {
+      const values = new FormData(f);
+      await cmd({
+        ...d,
+        action: "rule",
+        id,
+        enabled: !!d.enabled,
+        days: values.getAll("days").map(Number),
+        targets: values.getAll("targets"),
+        priority: +d.priority,
+      });
+    },
+    "Guardar horario",
+  );
+  function fields() {
+    const k = f.elements.kind.value;
+    $("#weekly").hidden = k !== "weekly";
+    $("#specific").hidden = f.elements.date.disabled = k !== "date";
+    $("#times").hidden =
+      f.elements.start.disabled =
+      f.elements.end.disabled =
+        k === "default";
+    $("#scheduleHint").textContent =
+      k === "default"
+        ? "Esta lista se reproduce a cualquier hora sin otro horario activo, también de noche."
+        : (data.timezone || "Zona horaria pendiente") +
+          " · Si el fin es anterior al inicio, la franja termina al día siguiente.";
+  }
+  f.onchange = (e) => {
+    fields();
+    if (e.target.id === "chooseGroup" && e.target.value)
+      for (const c of all('[name="targets"]'))
+        c.checked = data.screens[c.value].group === e.target.value;
+  };
+  fields();
+}
+function scheduleAction(act, id) {
+  if (act === "week") {
+    weekOffset = +id ? weekOffset + +id : 0;
+    draw();
+    return;
+  }
+  if (act === "rule") return ruleEditor(id);
+  let r = data.rules[id];
+  if (act === "automatic") {
+    const enabled = !data.automatic;
+    const affected = [
+      ...new Set(
+        val(data.rules)
+          .filter((r) => r.enabled)
+          .flatMap((r) => r.targets),
+      ),
+    ].map((e) => data.screens[e].name);
+    form(
+      enabled ? "Activar programación" : "Desactivar programación",
+      enabled
+        ? `<p>Los horarios pueden iniciar la reproducción ahora y tras reiniciar HassCast en estas pantallas.</p><b>${esc(affected.join(", "))}</b><p>El televisor podría cambiar de entrada.</p>`
+        : "<p>Se detendrán las presentaciones programadas. Las manuales continuarán.</p>",
+      () => cmd({ action: act, enabled }),
+      enabled ? "Activar" : "Desactivar",
+    );
+  }
+  if (act === "toggle_rule" || act === "delete_rule") {
+    const remove = act === "delete_rule";
+    form(
+      remove
+        ? "Eliminar horario"
+        : r.enabled
+          ? "Pausar horario"
+          : "Habilitar horario",
+      `<p>${esc(r.name)} · ${esc(r.targets.map((e) => data.screens[e].name).join(", "))}</p><p>${data.automatic ? "El cambio puede iniciar, sustituir o detener la presentación actual." : "La programación general sigue desactivada."}</p>`,
+      () => cmd({ action: act, id, enabled: !r.enabled }),
+      "Confirmar",
+    );
+  }
+  if (act === "follow")
+    form(
+      "Volver a la programación",
+      `<p>${esc(data.screens[id].name)} volverá al punto actual del horario. Si no hay horario aplicable, la presentación se detendrá.</p>`,
+      () => cmd({ action: "control", targets: [id], command: "auto" }),
+      "Volver al horario",
+    );
+}
+
 function settings() {
   return (
     head("Configuración", "Conexión de los televisores con HassCast.") +
@@ -294,21 +517,7 @@ function draw() {
     .join("");
   $("main").innerHTML =
     (data.warning ? `<p class="warn">${esc(data.warning)}</p>` : "") +
-    [
-      dashboard,
-      screens,
-      library,
-      playlists,
-      () =>
-        head("Programación", "Disponibilidad de horarios") +
-        empty(
-          "calendar-days",
-          "Horarios en una próxima versión",
-          "Por ahora, inicia y detén la reproducción desde Resumen.",
-          btn("page", "layout-dashboard", "Ir al resumen", "0", "secondary"),
-        ),
-      settings,
-    ][page]();
+    [dashboard, screens, library, playlists, planner, settings][page]();
 }
 function form(title, html, save, submit = "Guardar") {
   const toastEl = $("#toast");
@@ -401,13 +610,16 @@ function targets(id, command) {
     ["previous", "Anterior"],
     ["next", "Siguiente"],
     ["restart", "Reiniciar"],
+    ["sync", "Sincronizar con la primera seleccionada"],
     ["stop", "Detener"],
   ];
   const f = form(
     id ? data.screens[id].name : "Control de pantallas",
-    `${ids.map((e) => `<label class="pick"><input type="checkbox" name="target" value="${esc(e)}" ${id || group ? "checked" : ""}><span>${esc(data.screens[e].name)}<small>${esc(data.lists[data.screens[e].playlist]?.name || "Sin playlist")}</small></span>${status(e)}</label>`).join("")}
+    `${ids.map((e) => `<label class="pick"><input type="checkbox" name="target" value="${esc(e)}" ${id || group ? "checked" : ""}><span>${esc(data.screens[e].name)}<small>${esc(data.lists[data.status[e].playlist || data.screens[e].playlist]?.name || "Sin playlist")}</small></span>${status(e)}</label>`).join("")}
  ${id ? "" : `<label>Acción<select name="command">${choices.map(([k, n]) => opt(k, n, command)).join("")}</select></label>`}
+ ${id ? "" : "<small>Sincronizar copia la posición, el orden y la pausa de la primera pantalla marcada. Todas deben tener la misma playlist activa.</small>"}
  <div id="start"><label>Playlist<select name="playlist">${listOpts(id ? data.screens[id].playlist : "", "Usar la asignada a cada pantalla")}</select></label>
+ ${data.automatic ? "<small>Reproducir o detener manualmente suspende los horarios de las pantallas elegidas hasta que pulses Volver al horario.</small>" : ""}
  <p>Al reproducir puedes cambiar la entrada del TV. Elegir una playlist común también actualiza la asignación.</p></div>`,
     async (d) => {
       await cmd({
@@ -570,6 +782,17 @@ document.onclick = async (event) => {
   if (!b) return;
   const { act, id } = b.dataset;
   try {
+    if (
+      [
+        "week",
+        "rule",
+        "automatic",
+        "toggle_rule",
+        "delete_rule",
+        "follow",
+      ].includes(act)
+    )
+      return scheduleAction(act, id);
     if (act === "page") {
       page = +id;
       draw();

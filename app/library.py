@@ -64,9 +64,18 @@ class Library:
             id TEXT PRIMARY KEY, name TEXT, category TEXT, revision TEXT,
             uhd BLOB, hd BLOB, thumb BLOB
         );
+        CREATE TABLE IF NOT EXISTS leases(entity TEXT PRIMARY KEY, prefix TEXT);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, val TEXT);
         """)
-        self.config = {"lists": {}, "screens": {}, "host": "", "port": 8786}
+        self.config = {
+            "lists": {},
+            "screens": {},
+            "host": "",
+            "port": 8786,
+            "rules": {},
+            "automatic": False,
+            "holds": [],
+        }
         self.config.update(
             {k: json.loads(v) for k, v in self.db.execute("SELECT * FROM settings")}
         )
@@ -79,6 +88,18 @@ class Library:
                 "SELECT id,name,category,revision FROM images ORDER BY rowid DESC"
             )
         }
+
+    def leases(self):
+        return dict(self.db.execute("SELECT entity,prefix FROM leases"))
+
+    def lease(self, entity, prefix=None):
+        with self.db:
+            if prefix:
+                self.db.execute(
+                    "INSERT OR REPLACE INTO leases VALUES (?,?)", (entity, prefix)
+                )
+            else:
+                self.db.execute("DELETE FROM leases WHERE entity=?", (entity,))
 
     def save(self, **kwargs):
         with self.db:

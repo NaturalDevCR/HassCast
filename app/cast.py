@@ -7,6 +7,7 @@ from typing import Protocol
 
 
 class Player(Protocol):
+    async def timezone(self): ...
     async def state(self, entity): ...
     async def show(self, entity, url): ...
     async def stop(self, entity): ...
@@ -25,6 +26,9 @@ class HomeAssistant:
         ) as response:
             response.raise_for_status()
             return json.loads(await response.text())
+
+    async def timezone(self):
+        return (await self.api("core/api/config"))["time_zone"]
 
     async def local_ip(self):
         net = await self.api("network/info")

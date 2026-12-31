@@ -20,6 +20,9 @@ class FakeCast:
         }
         self.calls = []
 
+    async def timezone(self):
+        return "America/Costa_Rica"
+
     async def local_ip(self):
         return "192.168.1.2"
 

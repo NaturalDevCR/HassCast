@@ -23,7 +23,11 @@ El reloj central calcula la imagen actual sin acumular el tiempo de respuesta de
 
 ## Alcance
 
-La versión inicial incluye gestión de imágenes y categorías, listas en bucle, vista previa, asignación individual y múltiple, grupos, controles y recuperación básica de desconexiones. La programación semanal, reproducción temporal, encendido y apagado, diagnóstico prolongado e integración de entidades y acciones para automatizaciones quedan para fases posteriores. El motor está separado del adaptador Cast mediante la interfaz Player.
+HassCast incluye biblioteca y categorías, listas en bucle, vista previa, grupos, programación semanal y por fecha, prioridades, listas predeterminadas, sincronización y recuperación automática. La programación general comienza desactivada. Consulta la [guía de horarios y recuperación](app/DOCS.md#programación-semanal) antes de activarla.
+
+![Calendario de ejemplo con receptores simulados](docs/agenda.png)
+
+La reproducción temporal, el encendido y apagado y la integración de entidades y acciones para automatizaciones quedan para versiones posteriores. El motor está separado del adaptador Cast mediante la interfaz Player.
 
 ## Desarrollo
 

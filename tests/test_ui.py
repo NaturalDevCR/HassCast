@@ -61,6 +61,32 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await page.locator("#modal").wait_for(state="hidden")
         assert len(engine.lib.config["screens"]) == 2 and not engine.player.calls
         assert all(row["playlist"] for row in engine.lib.config["screens"].values())
+        await press("Programación")
+        await press("Nuevo horario")
+        await page.locator("[name=name]").fill("Desayuno")
+        await page.locator("[name=playlist]").select_option(label="Presentación")
+        for check in await page.locator("[name=targets]").all():
+            await check.check()
+        await page.locator("[name=enabled]").check()
+        await snap("horario")
+        await press("Guardar horario")
+        await page.locator("#modal").wait_for(state="hidden")
+        assert not engine.lib.config["automatic"] and not engine.player.calls
+        assert await page.locator(".slot").count() == 5
+        await snap("agenda")
+        await press("Semana siguiente")
+        await press("Hoy")
+        await press("Editar horario")
+        await page.locator("[name=kind]").select_option("date")
+        await page.locator("[name=start]").fill("22:00")
+        await page.locator("[name=end]").fill("02:00")
+        await press("Guardar horario")
+        await page.locator("#modal").wait_for(state="hidden")
+        await press("Habilitado")
+        await press("Confirmar")
+        await page.locator("#modal").wait_for(state="hidden")
+        assert not next(iter(engine.lib.config["rules"].values()))["enabled"]
+        assert not engine.player.calls
         await press("Resumen")
         await snap("resumen")
         await press("Controlar selección")
