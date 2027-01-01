@@ -24,22 +24,22 @@ class Window:
 def validate(d, cfg):
     i = d.get("id")
     if i and i not in cfg["rules"]:
-        raise ValueError("El horario ya no existe.")
+        raise ValueError("The schedule no longer exists.")
     targets = d["targets"]
     if (
         not isinstance(targets, list)
         or not targets
         or any(e not in cfg["screens"] for e in targets)
     ):
-        raise ValueError("Elige al menos una pantalla configurada.")
+        raise ValueError("Choose at least one configured screen.")
     if d["playlist"] not in cfg["lists"]:
-        raise ValueError("Elige una playlist.")
+        raise ValueError("Choose a playlist for the schedule.")
     priority = d["priority"]
     if type(priority) is not int or not 0 <= priority <= 100:
-        raise ValueError("La prioridad debe estar entre 0 y 100.")
+        raise ValueError("The priority must be between 0 and 100.")
     kind = d["kind"]
     if kind not in ("weekly", "date", "default"):
-        raise ValueError("Tipo de horario incorrecto.")
+        raise ValueError("Wrong schedule type.")
     rule = {
         "id": i or uid(),
         "name": label(d["name"]),
@@ -53,10 +53,10 @@ def validate(d, cfg):
         return rule
     for field in ("start", "end"):
         if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", d[field]):
-            raise ValueError("Usa horas en formato de 24 horas.")
+            raise ValueError("Use 24-hour times.")
         rule[field] = d[field]
     if rule["start"] == rule["end"]:
-        raise ValueError("La hora de fin debe ser distinta del inicio.")
+        raise ValueError("The end must differ from the start.")
     if kind == "weekly":
         days = d["days"]
         if (
@@ -64,7 +64,7 @@ def validate(d, cfg):
             or not days
             or any(type(n) is not int or not 0 <= n <= 6 for n in days)
         ):
-            raise ValueError("Elige al menos un día de la semana.")
+            raise ValueError("Choose at least one weekday.")
         rule["days"] = sorted(set(days))
     else:
         try:
@@ -72,7 +72,7 @@ def validate(d, cfg):
             if day.year < 1970 or day.year > 9998:
                 raise ValueError
         except ValueError:
-            raise ValueError("Selecciona una fecha válida.") from None
+            raise ValueError("Select a valid date.") from None
         rule["date"] = day.isoformat()
     return rule
 

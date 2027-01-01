@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>HassCast</title>
     <link href="style.css" rel="stylesheet" />
+    <script src="es.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -12,15 +13,16 @@
       <div class="bar">
         <div class="brand"><span id="logo"></span>HassCast</div>
         <nav></nav>
-        <button
-          id="theme"
-          class="icon"
-          aria-label="Cambiar tema"
-          title="Cambiar tema"
-        ></button>
+        <div class="preferences">
+          <select id="language">
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
+          <button id="theme" class="icon"></button>
+        </div>
       </div>
     </header>
-    <main><p>Conectando con HassCast…</p></main>
+    <main></main>
     <dialog id="modal"></dialog>
     <dialog id="preview"></dialog>
     <div id="sending" role="status" hidden></div>

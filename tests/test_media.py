@@ -121,7 +121,7 @@ async def test_rejects_scripts_and_damage(studio, samples, tmp_path):
     cut = tmp_path / "cut.mp4"
     cut.write_bytes((samples / "plain.mp4").read_bytes()[:3000])
     for path in (playlist, cut):
-        with pytest.raises(ValueError, match="no válido"):
+        with pytest.raises(ValueError, match="Invalid file"):
             await add(studio, path)
     assert not studio.lib.images
 
@@ -132,12 +132,12 @@ async def test_upload_in_pieces(studio, samples):
     assert ticket["chunk"] == CHUNK
     half = len(data) // 2
     await studio.piece(ticket["id"], 0, data[:half])
-    with pytest.raises(ValueError, match="incompleta"):
+    with pytest.raises(ValueError, match="incomplete"):
         await studio.finish(ticket["id"])
     # A repeated piece is harmless. A gap is not.
     await studio.piece(ticket["id"], 0, data[:half])
     for offset, piece in ((half + 1, b"x"), (half, data[half:] + b"x")):
-        with pytest.raises(ValueError, match="interrumpió"):
+        with pytest.raises(ValueError, match="interrupted"):
             await studio.piece(ticket["id"], offset, piece)
     await studio.piece(ticket["id"], half, data[half:])
     i = await studio.finish(ticket["id"])
@@ -154,7 +154,7 @@ async def test_space_and_size(studio, monkeypatch):
     monkeypatch.setattr(
         media.shutil, "disk_usage", lambda _: usage._replace(free=media.RESERVE + 10)
     )
-    with pytest.raises(ValueError, match="espacio"):
+    with pytest.raises(ValueError, match="enough space"):
         studio.start(dict(name="x", size=6))
     studio.start(dict(name="x", size=5))
 
@@ -171,7 +171,7 @@ async def test_local_files_stay_inside_the_folder(studio, samples, tmp_path):
     inside = studio.browse("sub")
     assert inside["parent"] == "" and inside["entries"][0]["path"] == "sub/uno.mp4"
     for path in ("../media.db", "out", "out/media.db", "missing.mp4"):
-        with pytest.raises(ValueError, match="No existe"):
+        with pytest.raises(ValueError, match="does not exist"):
             studio.browse(path)
     i = await studio.import_local("sub/uno.mp4", "Fiesta")
     assert studio.lib.images[i]["name"] == "uno"
@@ -183,7 +183,7 @@ async def test_local_files_stay_inside_the_folder(studio, samples, tmp_path):
 
 async def test_replace_keeps_the_old_version_until_ready(studio, samples):
     i = await add(studio, samples / "plain.mp4")
-    with pytest.raises(ValueError, match="todavía"):
+    with pytest.raises(ValueError, match="still being"):
         await add(studio, samples / "web.webm", replace=i)
     await settle(studio)
     before = studio.lib.videos[i]["variants"]["original"]["file"]

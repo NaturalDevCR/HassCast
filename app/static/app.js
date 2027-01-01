@@ -1,6 +1,43 @@
 "use strict";
 const $ = (s) => document.querySelector(s),
   all = (s) => [...document.querySelectorAll(s)];
+// The text in this file is English. ES holds the Spanish version of each one.
+const spanish = localStorage.hasscastLanguage
+    ? localStorage.hasscastLanguage === "es"
+    : navigator.language.startsWith("es"),
+  locale = spanish ? "es-CR" : "en-US";
+const fill = (text, args) => {
+  let n = 0;
+  return text.replace(/\{\}/g, () => args[n++]);
+};
+const t = (text, ...args) => fill((spanish && ES[text]) || text, args);
+const patterns = Object.entries(ES)
+  .flat()
+  .filter((text) => text.includes("{}"))
+  .map((text) => [
+    text,
+    RegExp(
+      `^${text
+        .split("{}")
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("(.+)")}$`,
+    ),
+  ]);
+const english = Object.fromEntries(
+  Object.entries(ES).map(([en, es]) => [es, en]),
+);
+// The server writes in English. Its history may keep Spanish from older versions.
+const say = (text) => {
+  if (!text) return text;
+  const known = english[text] || text;
+  if (known in ES) return t(known);
+  for (const [pattern, test] of patterns) {
+    const found = text.match(test);
+    if (found)
+      return t(english[pattern] || pattern, ...found.slice(1).map(say));
+  }
+  return text;
+};
 const modal = $("#modal"),
   preview = $("#preview"),
   files = $("#files");
@@ -28,14 +65,14 @@ const val = Object.values,
   keys = Object.keys,
   entries = Object.entries;
 const pages = [
-  ["Resumen", "layout-dashboard"],
-  ["Pantallas", "monitor"],
-  ["Biblioteca", "images"],
+  [t("Overview"), "layout-dashboard"],
+  [t("Screens"), "monitor"],
+  [t("Library"), "images"],
   ["Playlists", "list-video"],
-  ["Programación", "calendar-days"],
-  ["Configuración", "settings-2"],
-  ["Monitoreo", "radio"],
-  ["Fin de año", "timer"],
+  [t("Schedule"), "calendar-days"],
+  [t("Settings"), "settings-2"],
+  [t("Monitoring"), "radio"],
+  [t("New Year"), "timer"],
 ];
 const asset = (id) => data.images[id] || data.sent[id];
 const img = (id, kind = "thumb") =>
@@ -65,7 +102,7 @@ const outdated = (e) =>
   data.devices[e]?.video === false && data.devices[e].state !== "unavailable";
 const opt = (value, name, sel) =>
   `<option value="${esc(value)}" ${value === sel ? "selected" : ""}>${esc(name)}</option>`;
-const listOpts = (pid, empty = "Sin asignar") =>
+const listOpts = (pid, empty = t("Not assigned")) =>
   opt("", empty, pid) +
   val(data.lists)
     .map((p) => opt(p.id, p.name, pid))
@@ -76,16 +113,16 @@ const active = () => keys(data.screens).filter(isTv);
 const origin = (e) =>
   isTv(e)
     ? ["Google TV", data.televisions[e]].filter(Boolean).join(" · ")
-    : "Google Cast · Ya no funciona";
+    : t("Google Cast · No longer works");
 const readForm = (f) => Object.fromEntries(new FormData(f));
 const states = {
-  playing: "En reproducción",
-  paused: "En pausa",
-  idle: "En espera",
-  unavailable: "Sin conexión",
-  unknown: "Sin datos",
-  buffering: "Cargando",
-  on: "Encendido",
+  playing: t("Playing"),
+  paused: t("Paused"),
+  idle: t("Idle"),
+  unavailable: t("Offline"),
+  unknown: t("No data"),
+  buffering: t("Loading"),
+  on: t("On"),
 };
 let data,
   page = 0,
@@ -104,8 +141,8 @@ function toast(msg) {
   timer = setTimeout(() => (el.hidden = true), 4400);
 }
 modal.onclose = () => {
-  let t = $("#toast");
-  if (t) document.body.append(t);
+  const node = $("#toast");
+  if (node) document.body.append(node);
 };
 function update(d) {
   if (JSON.stringify(data) === JSON.stringify(d)) return;
@@ -127,7 +164,7 @@ function update(d) {
       const select = $("#yearForm").elements.background;
       const selected = select.value;
       select.innerHTML =
-        opt("", "Cielo nocturno", selected) +
+        opt("", t("Night sky"), selected) +
         val(d.images)
           .map((i) => opt(i.id, i.name, selected))
           .join("");
@@ -149,10 +186,10 @@ async function api(path, body) {
   );
   if (!r.ok)
     throw Error(
-      (await r.json().catch(() => ({}))).error ||
+      say((await r.json().catch(() => ({}))).error) ||
         (r.status === 413
-          ? "El archivo es demasiado grande."
-          : "No se pudo completar la operación."),
+          ? t("The file is too large.")
+          : t("The operation could not be completed.")),
     );
   update(await r.json());
 }
@@ -164,7 +201,7 @@ function live() {
   ws.onmessage = (e) => update(JSON.parse(e.data));
   ws.onclose = () =>
     setTimeout(() => {
-      api("state").catch(() => toast("Reconectando…"));
+      api("state").catch(() => toast(t("Reconnecting…")));
       live();
     }, 5000);
 }
@@ -182,6 +219,15 @@ $("#theme").onclick = () => {
   localStorage.hasscastTheme = document.documentElement.dataset.theme;
 };
 $("#logo").innerHTML = icon("tv");
+document.documentElement.lang = spanish ? "es" : "en";
+$("#theme").title = $("#theme").ariaLabel = t("Change theme");
+$("#language").ariaLabel = t("Language");
+$("#language").value = spanish ? "es" : "en";
+$("#language").onchange = (e) => {
+  localStorage.hasscastLanguage = e.target.value;
+  location.reload();
+};
+$("main").innerHTML = `<p>${t("Connecting to HassCast…")}</p>`;
 function head(title, sub, actions = "") {
   return `<div class="row heading"><div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div><div class="tools">${actions}</div></div>`;
 }
@@ -190,66 +236,66 @@ function empty(ico, title, body, action = "") {
 }
 function status(e) {
   const state = data.devices[e]?.state || "unknown";
-  return `<span class="badge ${["unavailable", "unknown"].includes(state) ? "muted" : "ok"}">${states[state] || "Disponible"}</span>`;
+  return `<span class="badge ${["unavailable", "unknown"].includes(state) ? "muted" : "ok"}">${states[state] || t("Available")}</span>`;
 }
 function tools(e) {
   if (data.status[e].countdown)
-    return `<div class="controls">${btn("return", "rotate-ccw", "Finalizar cuenta atrás", e, "secondary")}${ib("stop", "square", "Detener", e)}</div>`;
+    return `<div class="controls">${btn("return", "rotate-ccw", t("End countdown"), e, "secondary")}${ib("stop", "square", t("Stop"), e)}</div>`;
   const mode = data.status[e].mode,
     running = mode !== "stopped";
-  return `<div class="controls">${running ? ib("previous", "skip-back", "Anterior", e) : ""}
- ${mode === "playing" ? ib("pause", "pause", "Pausar", e, "primary") : ib(mode === "paused" ? "resume" : "play", "play", mode === "paused" ? "Reanudar" : "Reproducir", e, "primary")}
- ${running ? ib("next", "skip-forward", "Siguiente", e) + ib("stop", "square", "Detener", e) + ib("restart", "rotate-ccw", "Reiniciar", e) + ib("play", "list-video", "Cambiar playlist", e) : btn("assign", "pencil", "Configurar", e, "ghost")}</div>`;
+  return `<div class="controls">${running ? ib("previous", "skip-back", t("Previous"), e) : ""}
+ ${mode === "playing" ? ib("pause", "pause", t("Pause"), e, "primary") : ib(mode === "paused" ? "resume" : "play", "play", mode === "paused" ? t("Resume") : t("Play"), e, "primary")}
+ ${running ? ib("next", "skip-forward", t("Next"), e) + ib("stop", "square", t("Stop"), e) + ib("restart", "rotate-ccw", t("Restart"), e) + ib("play", "list-video", t("Change playlist"), e) : btn("assign", "pencil", t("Configure"), e, "ghost")}</div>`;
 }
 function retired(e) {
   const name = data.screens[e].name;
   return (
-    btn("pair_tv", "tv", "Pasar a Google TV", e, "primary") +
-    ib("remove", "trash-2", "Quitar " + name, e)
+    btn("pair_tv", "tv", t("Move to Google TV"), e, "primary") +
+    ib("remove", "trash-2", t("Remove {}", name), e)
   );
 }
 function card([e, s]) {
   if (!isTv(e))
-    return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2><span class="badge muted">Retirada</span></div>
-	 <div class="display">${icon("tv")}</div><p>Usaba Google Cast. Instala HassCast en el televisor y pásala aquí sin perder su playlist ni sus horarios.</p>
+    return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2><span class="badge muted">${t("Retired")}</span></div>
+	 <div class="display">${icon("tv")}</div><p>${t("It used Google Cast. Install HassCast on the TV and move it here. It keeps its playlist and schedules.")}</p>
 	 <div class="controls">${retired(e)}</div></article>`;
   const st = data.status[e],
     p = data.lists[st.playlist || s.playlist],
     id = st.countdown ? null : st.image || p?.items[0].id;
   const detail = st.confirmed
-    ? "Confirmada por el TV"
+    ? t("Confirmed by the TV")
     : st.fetched
-      ? "Descarga solicitada"
-      : "Estimada";
+      ? t("Download requested")
+      : t("Estimated");
   return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
- <div class="display">${id ? img(id) : icon("monitor")}<span>${st.mode === "stopped" ? (id ? "Vista previa" : "Sin contenido") : st.mode === "paused" ? "En pausa" : detail}</span></div>
- <div class="row"><div><b>${esc(st.countdown ? "Cuenta atrás" : st.temporary ? "Contenido temporal" : p?.name || "Sin playlist")}</b><small>${esc(st.countdown ? data.new_year?.zone : asset(id)?.name || "Asigna una playlist para empezar")}</small></div>${data.images[id] ? ib("view", "expand", "Ampliar", id) : ""}</div>${st.preparing ? "<p>Preparando el contenido enviado…</p>" : ""}
- ${st.rule && data.rules[st.rule] ? `<small>Horario · ${esc(data.rules[st.rule].name)}</small>` : ""}
- ${data.automatic && data.holds.includes(e) ? "<small>Programación suspendida para esta pantalla</small>" : ""}
- ${data.automatic && val(data.rules).some((r) => r.targets.includes(e)) ? btn("follow", "calendar-days", "Volver al horario", e, "ghost") : ""}
- ${outdated(e) && p?.items.some((x) => clip(x.id)) ? '<p class="warn">Actualiza la app HassCast de este televisor para ver vídeos. Ahora muestra una imagen fija.</p>' : ""}
-	 ${st.error ? `<p class="warn">${esc(st.error)}</p>` : ""}${tools(e)}</article>`;
+ <div class="display">${id ? img(id) : icon("monitor")}<span>${st.mode === "stopped" ? (id ? t("Preview") : t("No content")) : st.mode === "paused" ? t("Paused") : detail}</span></div>
+ <div class="row"><div><b>${esc(st.countdown ? t("Countdown") : st.temporary ? t("Temporary content") : p?.name || t("No playlist"))}</b><small>${esc(st.countdown ? data.new_year?.zone : asset(id)?.name || t("Assign a playlist to begin"))}</small></div>${data.images[id] ? ib("view", "expand", t("Enlarge"), id) : ""}</div>${st.preparing ? t("<p>Preparing the sent content…</p>") : ""}
+ ${st.rule && data.rules[st.rule] ? `<small>${t("Active schedule")} · ${esc(data.rules[st.rule].name)}</small>` : ""}
+ ${data.automatic && data.holds.includes(e) ? t("<small>Scheduling is suspended for this screen</small>") : ""}
+ ${data.automatic && val(data.rules).some((r) => r.targets.includes(e)) ? btn("follow", "calendar-days", t("Return to schedule"), e, "ghost") : ""}
+ ${outdated(e) && p?.items.some((x) => clip(x.id)) ? t('<p class="warn">Update the HassCast app on this TV to watch videos. It shows a still picture for now.</p>') : ""}
+	 ${st.error ? `<p class="warn">${esc(say(st.error))}</p>` : ""}${tools(e)}</article>`;
 }
 function welcome() {
   const steps = [
     [
       "images",
-      "Sube imágenes y vídeos",
-      "También desde Home Assistant",
+      t("Upload images and videos"),
+      t("Also from Home Assistant"),
       2,
       keys(data.images).length,
     ],
     [
       "list-video",
-      "Crea una playlist",
-      "Orden y duración",
+      t("Create a playlist"),
+      t("Order and duration"),
       3,
       keys(data.lists).length,
     ],
-    ["tv", "Añade tus televisores", "Con la app de Google TV", 1, 0],
+    ["tv", t("Add your TVs"), t("With the Google TV app"), 1, 0],
   ];
-  return `<section class="welcome"><div><small>GOOGLE TV</small><h2>Tu primera presentación</h2><p>Elige qué mostrar en cada pantalla. Tú decides cuándo comienza la reproducción.</p><div class="tools">${btn("pair_tv", "tv", "Añadir Google TV", "", "primary")}</div></div><div class="art"><div class="sun"></div><div class="peak"></div><div class="peak second"></div>${icon("tv")}</div></section>
- <div class="grid steps">${steps.map(([ic, t, sub, n, count], i) => `<button data-act="page" data-id="${n}"><span class="step">${icon(count ? "circle-check" : ic)}</span><span><b>${i + 1}. ${t}</b><small>${sub}</small></span>${icon("chevron-right")}</button>`).join("")}</div>`;
+  return `<section class="welcome"><div><small>GOOGLE TV</small><h2>${t("Your first presentation")}</h2><p>${t("Choose what each screen shows. You decide when playback starts.")}</p><div class="tools">${btn("pair_tv", "tv", t("Add Google TV"), "", "primary")}</div></div><div class="art"><div class="sun"></div><div class="peak"></div><div class="peak second"></div>${icon("tv")}</div></section>
+ <div class="grid steps">${steps.map(([ic, name, sub, n, count], i) => `<button data-act="page" data-id="${n}"><span class="step">${icon(count ? "circle-check" : ic)}</span><span><b>${i + 1}. ${name}</b><small>${sub}</small></span>${icon("chevron-right")}</button>`).join("")}</div>`;
 }
 function groupControls() {
   const groups = [
@@ -260,18 +306,18 @@ function groupControls() {
     ),
   ];
   if (!groups.includes(group)) group = "";
-  return `<div class="row group"><select id="group" aria-label="Grupo de pantallas">${opt("", "Todas las pantallas", group) + groups.map((g) => opt(g, g, group)).join("")}</select>${btn("multi", "list-video", "Controlar selección", "", "secondary")}</div>`;
+  return `<div class="row group"><select id="group" aria-label="${t("Screen group")}">${opt("", t("All screens"), group) + groups.map((g) => opt(g, g, group)).join("")}</select>${btn("multi", "list-video", t("Control selection"), "", "secondary")}</div>`;
 }
 function dashboard() {
   const n = keys(data.screens).length,
     playing = val(data.status).filter((s) => s.mode === "playing").length;
   return (
     head(
-      "Resumen",
+      t("Overview"),
       n
-        ? `${playing} en reproducción · ${n} configuradas`
-        : "Cartelería digital",
-      n ? btn("pair_tv", "tv", "Añadir Google TV", "", "primary") : "",
+        ? `${playing} ${t("playing · {} configured", n)}`
+        : t("Digital signage"),
+      n ? btn("pair_tv", "tv", t("Add Google TV"), "", "primary") : "",
     ) +
     (n
       ? groupControls() +
@@ -285,16 +331,18 @@ function dashboard() {
 function screens() {
   return (
     head(
-      "Pantallas",
-      "Gestiona los televisores y sus playlists.",
-      ib("discover", "refresh-cw", "Actualizar dispositivos") +
+      t("Screens"),
+      t("Manage your TVs and their playlists."),
+      ib("discover", "refresh-cw", t("Refresh devices")) +
         (active().length
-          ? btn("assign", "pencil", "Configurar varias", "", "secondary")
+          ? btn("assign", "pencil", t("Configure several"), "", "secondary")
           : "") +
-        btn("pair_tv", "tv", "Añadir Google TV", "", "primary"),
+        btn("pair_tv", "tv", t("Add Google TV"), "", "primary"),
     ) +
     (keys(data.screens).some((e) => !isTv(e))
-      ? '<p class="warn">HassCast ya no usa Google Cast. Instala la app en esos televisores y pulsa Pasar a Google TV. Conservan su playlist, su grupo y sus horarios.</p>'
+      ? t(
+          '<p class="warn">HassCast no longer uses Google Cast. Install the app on those TVs and press Move to Google TV. They keep their playlist, group and schedules.</p>',
+        )
       : "") +
     (keys(data.screens).length
       ? groupControls() +
@@ -303,14 +351,16 @@ function screens() {
           .map(([e, s]) =>
             !isTv(e)
               ? `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small></div></div><div class="tools">${retired(e)}</div></article>`
-              : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || "Sin grupo")}</span><b>${esc(data.lists[s.playlist]?.name || "Sin playlist")}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", "Permisos del mando", e) + ib("assign", "pencil", "Editar", e) + ib("remove", "trash-2", "Quitar", e)}</div></article>`,
+              : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || t("No group"))}</span><b>${esc(data.lists[s.playlist]?.name || t("No playlist"))}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", t("Remote permissions"), e) + ib("assign", "pencil", t("Edit"), e) + ib("remove", "trash-2", t("Remove"), e)}</div></article>`,
           )
           .join("")
       : empty(
           "monitor",
-          "Añade tu primer televisor",
-          "Abre la app HassCast en el televisor y escribe aquí el código que muestra. Emparejar no inicia la reproducción.",
-          btn("pair_tv", "tv", "Añadir Google TV", "", "secondary"),
+          t("Add your first TV"),
+          t(
+            "Open the HassCast app on the TV and enter the code that it shows. Pairing does not start playback.",
+          ),
+          btn("pair_tv", "tv", t("Add Google TV"), "", "secondary"),
         ))
   );
 }
@@ -318,7 +368,7 @@ function summary() {
   const all = val(data.images),
     videos = all.filter((i) => i.video).length,
     photos = all.length - videos;
-  return `${photos} ${photos === 1 ? "imagen" : "imágenes"} · ${videos} ${videos === 1 ? "vídeo" : "vídeos"}`;
+  return `${photos} ${photos === 1 ? t("image") : t("images")} · ${videos} ${videos === 1 ? t("video") : t("videos")}`;
 }
 function mark({ video: v }) {
   if (!v) return "";
@@ -327,11 +377,13 @@ function mark({ video: v }) {
 function condition({ video: v }) {
   if (!v) return "";
   if (v.pending)
-    return `<small>Preparando · ${v.progress} %</small><progress max="100" value="${v.progress}"></progress>`;
+    return `<small>${t("Preparing · {}%", v.progress)}</small><progress max="100" value="${v.progress}"></progress>`;
   if (v.missing)
-    return '<small class="warn">Falta el archivo. Usa Reemplazar para recuperarlo.</small>';
-  if (v.error) return `<small class="warn">${esc(v.error)}</small>`;
-  if (v.height > 1080 && !v.uhd) return "<small>Se muestra en Full HD</small>";
+    return t(
+      '<small class="warn">The file is missing. Use Replace to restore it.</small>',
+    );
+  if (v.error) return `<small class="warn">${esc(say(v.error))}</small>`;
+  if (v.height > 1080 && !v.uhd) return t("<small>Shown in Full HD</small>");
   return "";
 }
 function library() {
@@ -345,18 +397,18 @@ function library() {
   if (!cats.includes(category)) category = "";
   return (
     head(
-      "Biblioteca",
+      t("Library"),
       summary(),
-      btn("local", "folder", "Añadir desde Home Assistant", "", "secondary") +
-        btn("upload", "cloud-upload", "Subir archivos", "", "primary"),
+      btn("local", "folder", t("Add from Home Assistant"), "", "secondary") +
+        btn("upload", "cloud-upload", t("Upload files"), "", "primary"),
     ) +
-    `<button id="drop" data-act="upload">${icon("cloud-upload")} Arrastra aquí imágenes y vídeos <small>JPG, PNG, WebP, AVIF o HEIC hasta 20 MB · MP4, MOV, MKV, WebM, AVI y más hasta 4 GB</small></button>
- ${cats.length ? `<select id="category" aria-label="Categoría">${opt("", "Todas las categorías", category) + cats.map((c) => opt(c, c, category)).join("")}</select>` : ""}
+    `<button id="drop" data-act="upload">${icon("cloud-upload")} ${t("Drop images and videos here")} <small>${t("JPG, PNG, WebP, AVIF or HEIC up to 20 MB · MP4, MOV, MKV, WebM, AVI and more up to 4 GB")}</small></button>
+ ${cats.length ? `<select id="category" aria-label="${t("Category")}">${opt("", t("All categories"), category) + cats.map((c) => opt(c, c, category)).join("")}</select>` : ""}
  <div class="grid photos">${val(data.images)
    .filter((i) => !category || category === i.category)
    .map(
      (i) =>
-       `<article><button class="photo" data-act="view" data-id="${i.id}">${img(i.id)}${mark(i)}</button><b>${esc(i.name)}</b><small>${esc(i.category || "Sin categoría")}</small>${condition(i)}<div class="tools">${ib("edit_image", "pencil", "Editar", i.id)}${i.video?.pending ? ib("cancel_video", "x", "Cancelar preparación", i.id) : ib("replace", "refresh-cw", "Reemplazar", i.id) + ib("delete_image", "trash-2", "Eliminar", i.id)}</div></article>`,
+       `<article><button class="photo" data-act="view" data-id="${i.id}">${img(i.id)}${mark(i)}</button><b>${esc(i.name)}</b><small>${esc(i.category || t("No category"))}</small>${condition(i)}<div class="tools">${ib("edit_image", "pencil", t("Edit"), i.id)}${i.video?.pending ? ib("cancel_video", "x", t("Cancel preparation"), i.id) : ib("replace", "refresh-cw", t("Replace"), i.id) + ib("delete_image", "trash-2", t("Delete"), i.id)}</div></article>`,
    )
    .join("")}</div>`
   );
@@ -365,37 +417,47 @@ function playlists() {
   return (
     head(
       "Playlists",
-      "Combina imágenes y vídeos y ajusta sus tiempos.",
-      btn("playlist", "plus", "Nueva playlist", "", "primary"),
+      t("Combine images and videos and set their timing."),
+      btn("playlist", "plus", t("New playlist"), "", "primary"),
     ) +
     (keys(data.lists).length
       ? `<div class="grid photos">${val(data.lists)
           .map(
             (p) =>
-              `<article><button class="photo" data-act="preview" data-id="${p.id}">${img(p.items[0].id)}${icon("circle-play")}</button><b>${esc(p.name)}</b><small>${p.items.length} ${p.items.length === 1 ? "elemento" : "elementos"} · ${clock(p.items.reduce((a, x) => a + lasts(x, p), 0))} · ${p.shuffle ? "Aleatoria" : "En orden"} · ${p.repeat === false ? "Una sola pasada" : "Se repite"}</small><div class="tools">${ib("playlist", "pencil", "Editar", p.id) + ib("preview", "eye", "Previsualizar", p.id) + ib("duplicate", "copy", "Duplicar", p.id) + ib("delete_playlist", "trash-2", "Eliminar", p.id)}</div></article>`,
+              `<article><button class="photo" data-act="preview" data-id="${p.id}">${img(p.items[0].id)}${icon("circle-play")}</button><b>${esc(p.name)}</b><small>${p.items.length} ${p.items.length === 1 ? t("item") : t("items")} · ${clock(p.items.reduce((a, x) => a + lasts(x, p), 0))} · ${p.shuffle ? t("Shuffled") : t("In order")} · ${p.repeat === false ? t("Play once") : t("Repeats")}</small><div class="tools">${ib("playlist", "pencil", t("Edit"), p.id) + ib("preview", "eye", t("Preview playlist"), p.id) + ib("duplicate", "copy", t("Duplicate"), p.id) + ib("delete_playlist", "trash-2", t("Delete"), p.id)}</div></article>`,
           )
           .join("")}</div>`
       : empty(
           "list-video",
-          "Crea tu primera playlist",
-          "Primero añade imágenes o vídeos a la biblioteca.",
-          btn("page", "images", "Ir a Biblioteca", "2", "secondary"),
+          t("Create your first playlist"),
+          t("First add images or videos to the library."),
+          btn("page", "images", t("Go to Library"), "2", "secondary"),
         ))
   );
 }
 let weekOffset = 0;
-const days = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const days = [
+  t("Mon"),
+  t("Tue"),
+  t("Wed"),
+  t("Thu"),
+  t("Fri"),
+  t("Sat"),
+  t("Sun"),
+];
 const dayMs = 86400000;
 function calendar() {
   if (!data.today)
-    return '<p class="warn">Esperando la zona horaria de Home Assistant. Los horarios no se ejecutan sin ella.</p>';
+    return t(
+      '<p class="warn">Waiting for the time zone of Home Assistant. Schedules do not run without it.</p>',
+    );
   const today = Date.parse(data.today),
     monday =
       today +
       dayMs * (weekOffset * 7 - ((new Date(today).getUTCDay() + 6) % 7));
-  const iso = (t) => new Date(t).toISOString().slice(0, 10);
-  const dateLabel = (t) =>
-    new Date(t).toLocaleDateString("es", {
+  const iso = (at) => new Date(at).toISOString().slice(0, 10);
+  const dateLabel = (at) =>
+    new Date(at).toLocaleDateString(locale, {
       day: "numeric",
       month: "short",
       timeZone: "UTC",
@@ -406,42 +468,42 @@ function calendar() {
           : undefined,
     });
   const dates = days.map((day, i) => {
-    const t = monday + i * dayMs;
+    const at = monday + i * dayMs;
     const slots = [];
     for (const r of val(data.rules)) {
       if (r.kind === "default") continue;
       const applies = (date, n) =>
         r.kind === "date" ? r.date === iso(date) : r.days.includes(n);
       const overnight = r.end < r.start;
-      if (overnight && r.end !== "00:00" && applies(t - dayMs, (i + 6) % 7))
+      if (overnight && r.end !== "00:00" && applies(at - dayMs, (i + 6) % 7))
         slots.push({ r, from: "00:00", to: r.end });
-      if (applies(t, i))
+      if (applies(at, i))
         slots.push({ r, from: r.start, to: overnight ? "24:00" : r.end });
     }
     slots.sort(
       (a, b) => a.from.localeCompare(b.from) || b.r.priority - a.r.priority,
     );
-    return `<section class="day ${today === t ? "today" : ""}"><div>${day}<strong>${new Date(t).getUTCDate()}</strong></div>
- ${slots.map(({ r, from, to }) => `<button data-act="rule" data-id="${r.id}" class="slot ${r.enabled ? "" : "disabled"}"><small>${from} – ${to}</small><b>${esc(r.name)}</b><small>${r.enabled ? "P" + r.priority : "Pausado"} · ${r.targets.length} TV</small></button>`).join("") || '<span class="free">—</span>'}</section>`;
+    return `<section class="day ${today === at ? "today" : ""}"><div>${day}<strong>${new Date(at).getUTCDate()}</strong></div>
+ ${slots.map(({ r, from, to }) => `<button data-act="rule" data-id="${r.id}" class="slot ${r.enabled ? "" : "disabled"}"><small>${from} – ${to}</small><b>${esc(r.name)}</b><small>${r.enabled ? "P" + r.priority : t("On hold")} · ${r.targets.length} TV</small></button>`).join("") || '<span class="free">—</span>'}</section>`;
   });
-  return `<article class="calendar"><div class="row"><h2>${dateLabel(monday)} – ${dateLabel(monday + 6 * dayMs)}${new Date(monday).getUTCFullYear() === new Date(monday + 6 * dayMs).getUTCFullYear() ? " · " + new Date(monday).getUTCFullYear() : ""}</h2><div class="tools">${ib("week", "chevron-left", "Semana anterior", "-1")}${btn("week", "calendar-days", "Hoy", "0", "ghost")}${ib("week", "chevron-right", "Semana siguiente", "1")}</div></div><div class="week">${dates.join("")}</div></article>`;
+  return `<article class="calendar"><div class="row"><h2>${dateLabel(monday)} – ${dateLabel(monday + 6 * dayMs)}${new Date(monday).getUTCFullYear() === new Date(monday + 6 * dayMs).getUTCFullYear() ? " · " + new Date(monday).getUTCFullYear() : ""}</h2><div class="tools">${ib("week", "chevron-left", t("Previous week"), "-1")}${btn("week", "calendar-days", t("Today"), "0", "ghost")}${ib("week", "chevron-right", t("Next week"), "1")}</div></div><div class="week">${dates.join("")}</div></article>`;
 }
 function planner() {
   const rules = val(data.rules),
     active = rules.filter((r) => r.enabled);
   return (
     head(
-      "Programación",
-      data.timezone || "Zona horaria de Home Assistant pendiente",
-      btn("rule", "plus", "Nuevo horario", "", "primary"),
+      t("Schedule"),
+      data.timezone || t("Waiting for the Home Assistant time zone"),
+      btn("rule", "plus", t("New schedule"), "", "primary"),
     ) +
-    `<article class="row schedule-state"><div><b>${data.automatic ? "Agenda semanal activa" : "Agenda semanal desactivada"}</b><small>${data.automatic ? "Los horarios habilitados pueden iniciar la reproducción." : "Puedes preparar horarios sin enviar contenido a ningún TV."}</small></div>
- ${btn("automatic", data.automatic ? "pause" : "play", data.automatic ? "Desactivar programación" : "Activar programación", "", "secondary", !data.automatic && (!active.length || !data.timezone) ? "disabled" : "")}</article>` +
+    `<article class="row schedule-state"><div><b>${data.automatic ? t("Weekly schedule on") : t("Weekly schedule off")}</b><small>${data.automatic ? t("Enabled schedules may start playback.") : t("You can prepare schedules without sending anything to a TV.")}</small></div>
+ ${btn("automatic", data.automatic ? "pause" : "play", data.automatic ? t("Turn scheduling off") : t("Turn scheduling on"), "", "secondary", !data.automatic && (!active.length || !data.timezone) ? "disabled" : "")}</article>` +
     (data.countdown_schedule
-      ? `<article class="row schedule-state"><div><b>Fin de año · ${data.countdown_schedule.started ? "En curso" : "Inicio independiente de la agenda"}</b>${yearSummary(data.countdown_schedule)}</div>${btn("page", "timer", "Ver cuenta atrás", "7", "secondary")}</article>`
+      ? `<article class="row schedule-state"><div><b>${t("New Year")} · ${data.countdown_schedule.started ? t("In progress") : t("Starts apart from the weekly schedule")}</b>${yearSummary(data.countdown_schedule)}</div>${btn("page", "timer", t("View countdown"), "7", "secondary")}</article>`
       : "") +
     calendar() +
-    `<div class="row heading schedules"><h2>Horarios y listas predeterminadas</h2><small>${active.length} de ${rules.length} habilitados</small></div>` +
+    `<div class="row heading schedules"><h2>${t("Schedules and default playlists")}</h2><small>${active.length} ${t("of {} enabled", rules.length)}</small></div>` +
     (rules.length
       ? rules
           .map((r) => {
@@ -450,7 +512,7 @@ function planner() {
               .join(", ");
             const when =
               r.kind === "default"
-                ? "Fuera de horario"
+                ? t("Outside scheduled hours")
                 : (r.kind === "date"
                     ? r.date
                     : r.days.map((n) => days[n]).join(", ")) +
@@ -458,15 +520,17 @@ function planner() {
                   r.start +
                   " – " +
                   r.end +
-                  (r.end < r.start ? " (+1 día)" : "");
-            return `<article class="row line"><div class="rule-info"><b>${esc(r.name)}</b><small>${esc(when)} · Prioridad ${r.priority}</small></div><div class="rule-info"><b>${esc(data.lists[r.playlist].name)}</b><small>${esc(names)}</small></div><div class="tools">${btn("toggle_rule", r.enabled ? "circle-check" : "pause", r.enabled ? "Habilitado" : "Pausado", r.id, r.enabled ? "secondary" : "ghost")}${ib("rule", "pencil", "Editar horario", r.id)}${ib("delete_rule", "trash-2", "Eliminar horario", r.id)}</div></article>`;
+                  (r.end < r.start ? t(" (+1 day)") : "");
+            return `<article class="row line"><div class="rule-info"><b>${esc(r.name)}</b><small>${esc(when)} · ${t("Priority")} ${r.priority}</small></div><div class="rule-info"><b>${esc(data.lists[r.playlist].name)}</b><small>${esc(names)}</small></div><div class="tools">${btn("toggle_rule", r.enabled ? "circle-check" : "pause", r.enabled ? t("Enabled") : t("On hold"), r.id, r.enabled ? "secondary" : "ghost")}${ib("rule", "pencil", t("Edit schedule"), r.id)}${ib("delete_rule", "trash-2", t("Delete schedule"), r.id)}</div></article>`;
           })
           .join("")
       : empty(
           "calendar-days",
-          "Aún no hay horarios",
-          "Elige una playlist y una o varias pantallas para preparar tu primera semana.",
-          btn("rule", "plus", "Crear horario", "", "secondary"),
+          t("No schedules yet"),
+          t(
+            "Choose a playlist and one or more screens to prepare your first week.",
+          ),
+          btn("rule", "plus", t("Create schedule"), "", "secondary"),
         ))
   );
 }
@@ -474,13 +538,15 @@ function ruleEditor(id) {
   if (!active().length || !keys(data.lists).length) {
     const n = keys(data.lists).length ? 1 : 3;
     form(
-      "Prepara el contenido",
-      "<p>Para crear un horario necesitas una playlist y al menos una pantalla configurada.</p>",
+      t("Prepare the content"),
+      t(
+        "<p>A schedule needs a playlist and at least one configured screen.</p>",
+      ),
       () => {
         page = n;
         draw();
       },
-      n === 1 ? "Ir a Pantallas" : "Ir a Playlists",
+      n === 1 ? t("Go to Screens") : t("Go to Playlists"),
     );
     return;
   }
@@ -502,18 +568,18 @@ function ruleEditor(id) {
     ),
   ];
   const f = form(
-    id ? "Editar horario" : "Nuevo horario",
+    id ? t("Edit schedule") : t("New schedule"),
     `
- <label>Nombre del horario<input name="name" required maxlength="100" placeholder="Ej. Desayuno" value="${esc(r.name)}"></label>
- <div class="fields"><label>Frecuencia<select name="kind">${opt("weekly", "Semanal", r.kind) + opt("date", "Fecha concreta", r.kind) + opt("default", "Predeterminada", r.kind)}</select></label>
- <label>Playlist<select required name="playlist">${listOpts(r.playlist, "Elige una playlist")}</select></label></div>
- <div id="weekly"><b>Días de inicio</b><div class="dayPicker">${days.map((day, i) => `<label><input type="checkbox" name="days" value="${i}" ${r.days?.includes(i) ? "checked" : ""}><span>${day}</span></label>`).join("")}</div></div>
- <label id="specific">Fecha de inicio<input type="date" name="date" value="${r.date || data.today || ""}" required></label>
- <div class="fields" id="times"><label>Inicio<input type="time" name="start" value="${r.start || "08:00"}" required></label><label>Fin<input type="time" name="end" value="${r.end || "18:00"}" required></label></div>
+ <label>${t("Schedule name")}<input name="name" required maxlength="100" placeholder="${t("E.g. Breakfast")}" value="${esc(r.name)}"></label>
+ <div class="fields"><label>${t("Frequency")}<select name="kind">${opt("weekly", t("Weekly"), r.kind) + opt("date", t("Specific date"), r.kind) + opt("default", t("Default"), r.kind)}</select></label>
+ <label>Playlist<select required name="playlist">${listOpts(r.playlist, t("Choose a playlist"))}</select></label></div>
+ <div id="weekly"><b>${t("Start days")}</b><div class="dayPicker">${days.map((day, i) => `<label><input type="checkbox" name="days" value="${i}" ${r.days?.includes(i) ? "checked" : ""}><span>${day}</span></label>`).join("")}</div></div>
+ <label id="specific">${t("Start date")}<input type="date" name="date" value="${r.date || data.today || ""}" required></label>
+ <div class="fields" id="times"><label>${t("Start")}<input type="time" name="start" value="${r.start || "08:00"}" required></label><label>${t("End")}<input type="time" name="end" value="${r.end || "18:00"}" required></label></div>
  <small id="scheduleHint"></small>
- <label>Prioridad<input name="priority" type="number" min="0" max="100" value="${r.priority}" required></label>
- <small>Gana el número más alto. En caso de empate se aplica el inicio más reciente y después el último horario creado.</small>
- <b>Pantallas</b>${groups.length ? `<label>Marcar grupo<select id="chooseGroup">${opt("", "Selección individual", "") + groups.map((g) => opt(g, g)).join("")}</select></label>` : ""}
+ <label>${t("Priority")}<input name="priority" type="number" min="0" max="100" value="${r.priority}" required></label>
+ <small>${t("The highest number wins. In a tie, the latest start applies, then the newest schedule.")}</small>
+ <b>${t("Screens")}</b>${groups.length ? `<label>${t("Select group")}<select id="chooseGroup">${opt("", t("Individual selection"), "") + groups.map((g) => opt(g, g)).join("")}</select></label>` : ""}
  ${entries(data.screens)
    .filter(([e]) => isTv(e) || r.targets.includes(e))
    .map(
@@ -521,8 +587,8 @@ function ruleEditor(id) {
        `<label class="pick"><input type="checkbox" name="targets" value="${esc(e)}" ${r.targets.includes(e) ? "checked" : ""}>${esc(s.name)}<small>${esc(s.group)}</small></label>`,
    )
    .join("")}
- <label class="pick"><input name="enabled" type="checkbox" ${r.enabled ? "checked" : ""}>Habilitar este horario</label>
- <small>${data.automatic ? "Un horario habilitado puede iniciar la reproducción al guardar." : "La programación general está desactivada. Guardar no envía contenido."}</small>`,
+ <label class="pick"><input name="enabled" type="checkbox" ${r.enabled ? "checked" : ""}>${t("Enable this schedule")}</label>
+ <small>${data.automatic ? t("An enabled schedule may start playback when you save.") : t("Scheduling is off. Saving does not send anything.")}</small>`,
     async (d) => {
       const values = new FormData(f);
       await cmd({
@@ -535,7 +601,7 @@ function ruleEditor(id) {
         priority: +d.priority,
       });
     },
-    "Guardar horario",
+    t("Save schedule"),
   );
   function fields() {
     const k = f.elements.kind.value;
@@ -547,9 +613,11 @@ function ruleEditor(id) {
         k === "default";
     $("#scheduleHint").textContent =
       k === "default"
-        ? "Esta lista se reproduce a cualquier hora sin otro horario activo, también de noche."
-        : (data.timezone || "Zona horaria pendiente") +
-          " · Si el fin es anterior al inicio, la franja termina al día siguiente.";
+        ? t(
+            "This playlist plays whenever no other schedule is active, also at night.",
+          )
+        : (data.timezone || t("Time zone pending")) +
+          t(" · If the end is before the start, it ends the next day.");
   }
   f.onchange = (e) => {
     fields();
@@ -577,73 +645,73 @@ function scheduleAction(act, id) {
       ),
     ].map((e) => data.screens[e].name);
     form(
-      enabled ? "Activar programación" : "Desactivar programación",
+      enabled ? t("Turn scheduling on") : t("Turn scheduling off"),
       enabled
-        ? `<p>Los horarios pueden iniciar la reproducción ahora y tras reiniciar HassCast en estas pantallas.</p><b>${esc(affected.join(", "))}</b>`
-        : "<p>Se detendrán las presentaciones programadas. Las manuales continuarán.</p>",
+        ? `<p>${t("Schedules may start playback on these screens now and after HassCast restarts.")}</p><b>${esc(affected.join(", "))}</b>`
+        : t("<p>Scheduled presentations stop. Manual ones continue.</p>"),
       () => cmd({ action: act, enabled }),
-      enabled ? "Activar" : "Desactivar",
+      enabled ? t("Turn on") : t("Turn off"),
     );
   }
   if (act === "toggle_rule" || act === "delete_rule") {
     const remove = act === "delete_rule";
     form(
       remove
-        ? "Eliminar horario"
+        ? t("Delete schedule")
         : r.enabled
-          ? "Pausar horario"
-          : "Habilitar horario",
-      `<p>${esc(r.name)} · ${esc(r.targets.map((e) => data.screens[e].name).join(", "))}</p><p>${data.automatic ? "El cambio puede iniciar, sustituir o detener la presentación actual." : "La programación general sigue desactivada."}</p>`,
+          ? t("Pause schedule")
+          : t("Enable schedule"),
+      `<p>${esc(r.name)} · ${esc(r.targets.map((e) => data.screens[e].name).join(", "))}</p><p>${data.automatic ? t("This change may start, replace or stop the current presentation.") : t("Scheduling is still off.")}</p>`,
       () => cmd({ action: act, id, enabled: !r.enabled }),
-      "Confirmar",
+      t("Confirm"),
     );
   }
   if (act === "follow")
     form(
-      "Volver a la programación",
-      `<p>${esc(data.screens[id].name)} volverá al punto actual del horario. Si no hay horario aplicable, la presentación se detendrá.</p>`,
+      t("Return to scheduling"),
+      `<p>${esc(data.screens[id].name)} ${t("returns to the current point of its schedule. If no schedule applies, the presentation stops.")}</p>`,
       () => cmd({ action: "control", targets: [id], command: "auto" }),
-      "Volver al horario",
+      t("Return to schedule"),
     );
 }
 
 const syncNames = {
-  stopped: "Sin reproducción",
-  solo: "Una sola pantalla",
-  waiting: "Sin datos suficientes",
-  live: "Vídeo en directo",
-  temporary: "Contenido temporal",
-  paused: "Pausas distintas",
-  order: "Orden diferente",
-  offset: "Desfase",
-  aligned: "Relojes alineados",
-  confirmed: "Mismo contenido confirmado",
+  stopped: t("Not playing"),
+  solo: t("Single screen"),
+  waiting: t("Not enough data"),
+  live: t("Live video"),
+  temporary: t("Temporary content"),
+  paused: t("Different pauses"),
+  order: t("Different order"),
+  offset: t("Offset"),
+  aligned: t("Clocks aligned"),
+  confirmed: t("Same content confirmed"),
 };
 const kinds = {
-  playback: "Reproducción",
-  error: "Errores",
-  recovery: "Recuperaciones",
-  session: "Sesiones",
-  command: "Controles",
+  playback: t("Playback"),
+  error: t("Errors"),
+  recovery: t("Recoveries"),
+  session: t("Sessions"),
+  command: t("Controls"),
 };
 let hScreen = "",
   hKind = "",
   cursors = [0],
   historyRequest = 0;
-function stamp(t) {
-  return t
-    ? new Date(t * 1000).toLocaleString("es-CR", {
+function stamp(at) {
+  return at
+    ? new Date(at * 1000).toLocaleString(locale, {
         dateStyle: "short",
         timeStyle: "medium",
         timeZone: data.timezone || undefined,
       })
-    : "Sin datos";
+    : t("No data");
 }
 function videoStatus(v) {
   if (!v) return "";
   return `<div class="videoStats"><b>${v.width} × ${v.height} · ${v.fps} fps</b>
- <small>${v.late ? "Codificador atrasado " + v.late + " s" : "Reserva del servidor · " + v.reserve + " s"}</small>
- <small>${v.last_request === null ? "Esperando la primera solicitud de vídeo" : "Última solicitud hace " + v.last_request + " s · Intervalo máximo " + v.max_gap + " s"}</small></div>`;
+ <small>${v.late ? t("Encoder behind by ") + v.late + " s" : t("Server buffer · ") + v.reserve + " s"}</small>
+ <small>${v.last_request === null ? t("Waiting for the first video request") : t("Last request, seconds ago: ") + v.last_request + t(" · Longest gap ") + v.max_gap + " s"}</small></div>`;
 }
 function diagnostic([e, s]) {
   const r = data.status[e],
@@ -651,50 +719,50 @@ function diagnostic([e, s]) {
     delta = r.offset_ms,
     ref = data.screens[r.reference]?.name;
   const content = r.countdown
-    ? "Cuenta atrás"
+    ? t("Countdown")
     : r.temporary
-      ? "Contenido temporal"
-      : data.lists[r.playlist]?.name || "Sin reproducción";
+      ? t("Temporary content")
+      : data.lists[r.playlist]?.name || t("Not playing");
   return `<article class="diagnostic"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
  <small>${esc(origin(e))}</small>
  <div class="signal ${["offset", "order", "paused", "waiting"].includes(r.sync) ? "warn" : ""}">${icon("radio")} ${esc(syncNames[r.sync])}</div>
- ${ref ? `<small>${delta > 0 ? "+" : ""}${delta} ms respecto a ${esc(ref)} · ${r.peers + 1} pantallas</small>` : ""}
+ ${ref ? `<small>${delta > 0 ? "+" : ""}${delta} ${t("ms from {} · {} screens", esc(ref), r.peers + 1)}</small>` : ""}
  <p><b>${esc(content)}</b>${r.image ? " · " + esc(asset(r.image)?.name) : ""}</p>
- <small>${r.mode === "stopped" ? "Detenida" : r.confirmed ? "El TV confirmó el contenido" : r.fetched ? "Descarga solicitada" : "Pendiente de confirmación"} · ${r.retries} reintentos</small>
+ <small>${r.mode === "stopped" ? t("Stopped") : r.confirmed ? t("The TV confirmed the content") : r.fetched ? t("Download requested") : t("Waiting for confirmation")} · ${r.retries} ${t("retries")}</small>
  ${videoStatus(r.video)}
- <small>Consulta · ${esc(stamp(r.checked))}</small>
- ${r.error ? `<p class="warn">${esc(r.error)}</p>` : err ? `<p>Último error · ${esc(stamp(err.at))}<small>${esc(err.detail)}</small></p>` : ""}
- ${btn("inspect", "list-filter", "Ver historial", e, "ghost")}</article>`;
+ <small>${t("Checked")} · ${esc(stamp(r.checked))}</small>
+ ${r.error ? `<p class="warn">${esc(say(r.error))}</p>` : err ? `<p>${t("Last error")} · ${esc(stamp(err.at))}<small>${esc(say(err.detail))}</small></p>` : ""}
+ ${btn("inspect", "list-filter", t("View history"), e, "ghost")}</article>`;
 }
 function monitoring() {
   if (!data.screens[hScreen]) hScreen = "";
   const screens = entries(data.screens).filter(([e]) => isTv(e));
   return (
     head(
-      "Monitoreo",
-      "Estado y sincronización de cada presentación.",
+      t("Monitoring"),
+      t("State and synchronization of each presentation."),
       screens.length > 1
-        ? btn("syncNow", "refresh-cw", "Sincronizar grupo", "", "secondary")
+        ? btn("syncNow", "refresh-cw", t("Synchronize group"), "", "secondary")
         : "",
     ) +
     (screens.length
       ? `<section class="grid screens">${screens.map(diagnostic).join("")}</section>
- <p class="hint">El desfase compara los relojes de las pantallas con la misma playlist. No mide el instante en que aparece cada imagen en el TV.</p>`
+ <p class="hint">${t("The offset compares the clocks of screens that share a playlist. It does not measure when each picture appears on the TV.")}</p>`
       : empty(
           "monitor-check",
-          "Sin pantallas asignadas",
-          "Elige los televisores que quieres monitorear.",
-          btn("page", "monitor", "Pantallas", "1", "secondary"),
+          t("No assigned screens"),
+          t("Choose the TVs that you want to monitor."),
+          btn("page", "monitor", t("Screens"), "1", "secondary"),
         )) +
-    `<article class="journal"><div class="row"><div><h2>Historial</h2><small>Últimos 20 000 eventos · ${esc(data.timezone || "Hora del navegador")}</small></div>
- <div class="tools"><select id="hScreen" aria-label="Filtrar por pantalla">${opt("", "Todas las pantallas", hScreen) + screens.map(([e, s]) => opt(e, s.name, hScreen)).join("")}</select>
- <select id="hKind" aria-label="Filtrar por evento">${
-   opt("", "Todos los eventos", hKind) +
+    `<article class="journal"><div class="row"><div><h2>${t("History")}</h2><small>${t("Last 20,000 events")} · ${esc(data.timezone || t("Browser time"))}</small></div>
+ <div class="tools"><select id="hScreen" aria-label="${t("Filter by screen")}">${opt("", t("All screens"), hScreen) + screens.map(([e, s]) => opt(e, s.name, hScreen)).join("")}</select>
+ <select id="hKind" aria-label="${t("Filter by event")}">${
+   opt("", t("All events"), hKind) +
    entries(kinds)
      .map(([k, n]) => opt(k, n, hKind))
      .join("")
- }</select>${ib("recent", "refresh-cw", "Más recientes")}</div></div>
- <div id="events">Consultando…</div></article>`
+ }</select>${ib("recent", "refresh-cw", t("Most recent"))}</div></div>
+ <div id="events">${t("Checking…")}</div></article>`
   );
 }
 async function logRows() {
@@ -718,13 +786,13 @@ async function logRows() {
           (
             r,
           ) => `<div class="event"><div><b>${esc(r.name)}</b><small>${esc(stamp(r.at))}</small></div>
- <div><b class="${r.kind === "error" ? "warn" : ""}">${esc(r.detail)}</b><small>${esc([r.playlist, r.image].filter(Boolean).join(" · "))}</small></div>
- <div>${r.kind === "playback" ? `<small>${r.requested ? "Descarga · " + esc(stamp(r.requested)) : "Sin solicitud registrada"}</small><small>${r.confirmed ? "Confirmada · " + esc(stamp(r.confirmed)) : "Sin confirmar"}</small>` : `<span class="badge">${kinds[r.kind]}</span>`}</div></div>`,
+ <div><b class="${r.kind === "error" ? "warn" : ""}">${esc(say(r.detail))}</b><small>${esc([r.playlist, r.image].filter(Boolean).join(" · "))}</small></div>
+ <div>${r.kind === "playback" ? `<small>${r.requested ? t("Download · ") + esc(stamp(r.requested)) : t("No request recorded")}</small><small>${r.confirmed ? t("Confirmed · ") + esc(stamp(r.confirmed)) : t("Not confirmed")}</small>` : `<span class="badge">${kinds[r.kind]}</span>`}</div></div>`,
         )
-        .join("") || "<p>No hay eventos para estos filtros.</p>") +
-      `<div class="tools">${cursors.length > 1 ? btn("newer", "chevron-left", "Más recientes") : ""}${more ? btn("older", "chevron-right", "Anteriores", events.at(-1).id) : ""}</div>`;
+        .join("") || t("<p>No events match these filters.</p>")) +
+      `<div class="tools">${cursors.length > 1 ? btn("newer", "chevron-left", t("Most recent")) : ""}${more ? btn("older", "chevron-right", t("Older"), events.at(-1).id) : ""}</div>`;
   } catch {
-    node.innerText = "No se pudo consultar el historial.";
+    node.innerText = t("The history could not be read.");
   }
 }
 
@@ -751,7 +819,7 @@ function showYear() {
     img = $("#animation"),
     d = readYear();
   if (!d.headline.trim()) {
-    msg.innerText = "Escribe el saludo de medianoche.";
+    msg.innerText = t("Write the midnight greeting.");
     return;
   }
   const url = new URL("preview", document.baseURI);
@@ -763,9 +831,9 @@ function showYear() {
     if (typeof r === "string") {
       const info = JSON.parse(r);
       msg.innerText =
-        info.error ||
-        (demo ? "Simulación · " : "") +
-          "1 de enero de " +
+        say(info.error) ||
+        (demo ? t("Simulation · ") : "") +
+          t("January 1, ") +
           info.year +
           " · 00:00 · " +
           info.zone;
@@ -776,39 +844,40 @@ function showYear() {
   };
   sock.onclose = () => {
     if (previewSocket === sock && frameUrl)
-      msg.innerText = "Vista previa interrumpida. Pulsa Actualizar.";
+      msg.innerText = t("Preview interrupted. Press Refresh.");
   };
 }
 function yearPage() {
   const c = data.countdown;
   return (
     head(
-      "Fin de año",
-      "Cuenta atrás animada hasta la medianoche de la zona elegida.",
+      t("New Year"),
+      t("Animated countdown to midnight in the chosen time zone."),
     ) +
-    `<section class="yearGrid"><div><article class="stage"><div class="row"><h2>Vista previa</h2><div class="tools">${ib("reconnect", "refresh-cw", "Actualizar")}${ib("enlarge", "maximize-2", "Ampliar")}</div></div>
- <img id="animation" alt="Cuenta atrás animada">
- <p id="eventTime">Preparando la animación…</p>
- <div class="tools">${btn("demo", "timer", "Simular medianoche", "", "secondary")}<small>Solo en este panel</small></div></article>
+    `<section class="yearGrid"><div><article class="stage"><div class="row"><h2>${t("Preview")}</h2><div class="tools">${ib("reconnect", "refresh-cw", t("Refresh"))}${ib("enlarge", "maximize-2", t("Enlarge"))}</div></div>
+ <img id="animation" alt="${t("Animated countdown")}">
+ <p id="eventTime">${t("Preparing the animation…")}</p>
+ <div class="tools">${btn("demo", "timer", t("Simulate midnight"), "", "secondary")}<small>${t("Only in this panel")}</small></div></article>
  <div id="yearPlan"></div>
- <article class="sendYear" id="instantYear"><h2>Emisión inmediata</h2><p>El saludo dura dos minutos. Después vuelve la presentación anterior o el horario vigente.</p>
+ <article class="sendYear" id="instantYear"><h2>${t("Start now")}</h2><p>${t("The greeting lasts two minutes. Then the previous presentation or the current schedule returns.")}</p>
  <div id="yearActions" class="tools"></div></article></div>
- <article><form id="yearForm"><h2>Personalizar</h2><label>Zona horaria<select name="zone">${zoneOptions(c.zone)}</select></label>
- <small>Este ajuste solo afecta a la cuenta atrás.</small>
- <label>Imagen de fondo<select name="background">${
-   opt("", "Cielo nocturno", c.background) +
+ <article><form id="yearForm"><h2>${t("Customize")}</h2><label>${t("Time zone")}<select name="zone">${zoneOptions(c.zone)}</select></label>
+ <small>${t("This setting only affects the countdown.")}</small>
+ <label>${t("Background image")}<select name="background">${
+   opt("", t("Night sky"), c.background) +
    val(data.images)
      .map((i) => opt(i.id, i.name, c.background))
      .join("")
  }</select></label>
- ${btn("upload", "image-plus", "Subir a la biblioteca", "", "ghost")}
- <label>Saludo de medianoche<input required maxlength="42" name="headline" value="${esc(c.headline)}"></label>
- <button type="submit" class="primary">${icon("check")}Guardar cuenta atrás</button></form></article></section>`
+ ${btn("upload", "image-plus", t("Upload to the library"), "", "ghost")}
+ <label>${t("Language of the countdown")}<select name="language">${opt("en", "English", c.language || "es") + opt("es", "Español", c.language || "es")}</select></label>
+ <label>${t("Midnight greeting")}<input required maxlength="42" name="headline" value="${esc(c.headline)}"></label>
+ <button type="submit" class="primary">${icon("check")}${t("Save countdown")}</button></form></article></section>`
   );
 }
 function zoneOptions(selected) {
   return (
-    opt("", "Home Assistant · " + (data.timezone || "Sin conexión"), selected) +
+    opt("", "Home Assistant · " + (data.timezone || t("Offline")), selected) +
     (zones.length ? zones : selected ? [selected] : [])
       .map((z) => opt(z, z.replaceAll("_", " "), selected))
       .join("")
@@ -824,9 +893,9 @@ function yearPlanCard() {
   const running = val(data.status).some((s) => s.countdown);
   if (p?.started || (!p && running)) return "";
   const configured = active().length;
-  return `<article class="sendYear yearPlan"><div class="row"><h2>${icon("calendar-days")} Inicio programado</h2><span class="badge ${p ? "ok" : ""}">${p ? "Programado" : "Sin programar"}</span></div>
- ${p ? yearSummary(p) : `<p>${configured ? "Elige la fecha, la hora y los televisores para una única emisión." : "Añade los televisores para elegir una fecha y hora de inicio. Puedes guardarlos sin playlist."}</p>`}
- <div class="tools">${p ? btn("planYear", "pencil", "Editar inicio", "", "secondary") + btn("cancelYear", "x", "Cancelar inicio", "", "ghost") : configured ? btn("planYear", "clock", "Programar inicio", "", "primary") : btn("assign", "monitor", "Configurar pantallas", "", "secondary")}</div></article>`;
+  return `<article class="sendYear yearPlan"><div class="row"><h2>${icon("calendar-days")} ${t("Scheduled start")}</h2><span class="badge ${p ? "ok" : ""}">${p ? t("Scheduled") : t("Not scheduled")}</span></div>
+ ${p ? yearSummary(p) : `<p>${configured ? t("Choose the date, the time and the TVs for a single show.") : t("Add the TVs to choose a start date and time. You can save them without a playlist.")}</p>`}
+ <div class="tools">${p ? btn("planYear", "pencil", t("Edit start"), "", "secondary") + btn("cancelYear", "x", t("Cancel start"), "", "ghost") : configured ? btn("planYear", "clock", t("Schedule start"), "", "primary") : btn("assign", "monitor", t("Configure screens"), "", "secondary")}</div></article>`;
 }
 function yearChoices(selected = [], ids = active()) {
   return ids
@@ -840,29 +909,29 @@ function planYear(cancel) {
   const p = data.countdown_schedule;
   if (cancel && p) {
     form(
-      "¿Cancelar el inicio programado?",
-      yearSummary(p) + "<p>La cuenta atrás no se iniciará automáticamente.</p>",
+      t("Cancel the scheduled start?"),
+      yearSummary(p) + t("<p>The countdown will not start automatically.</p>"),
       async () => {
         await cmd({ action: "cancel_countdown", id: p.id });
-        toast("Inicio cancelado");
+        toast(t("Start cancelled"));
       },
-      "Sí, cancelar inicio",
+      t("Yes, cancel start"),
     );
     return;
   }
-  if (editing) return toast("Guarda los cambios antes de programar.");
+  if (editing) return toast(t("Save the changes before scheduling."));
   const event = p?.event || data.new_year;
-  if (!event) return toast("Guarda primero una zona horaria válida.");
+  if (!event) return toast(t("First save a valid time zone."));
   const last = event.year - 1 + "-12-31";
   const f = form(
-    p ? "Editar inicio" : "Programar inicio",
-    `<div class="yearSummary"><b>Año Nuevo ${event.year} · ${esc(event.zone)}</b><small>La hora corresponde a la zona de la cuenta atrás.</small></div>
- <div class="fields"><label>Fecha de inicio<input type="date" name="date" required max="${last}" value="${p?.date || last}"></label><label>Hora de inicio<input type="time" name="time" required step="60" value="${p?.time || "23:50"}"></label></div>
- <b>Televisores</b>${yearChoices(p?.targets)}
- <small>Inicio único, incluso con la agenda semanal apagada. A la hora elegida, HassCast debe estar abierto en esos televisores.</small>`,
+    p ? t("Edit start") : t("Schedule start"),
+    `<div class="yearSummary"><b>${t("New Year's Day")} ${event.year} · ${esc(event.zone)}</b><small>${t("The time belongs to the time zone of the countdown.")}</small></div>
+ <div class="fields"><label>${t("Start date")}<input type="date" name="date" required max="${last}" value="${p?.date || last}"></label><label>${t("Start time")}<input type="time" name="time" required step="60" value="${p?.time || "23:50"}"></label></div>
+ <b>${t("TVs")}</b>${yearChoices(p?.targets)}
+ <small>${t("It starts once, even with the weekly schedule off. HassCast must be open on those TVs at that time.")}</small>`,
     async (d) => {
       const targets = new FormData(f).getAll("target");
-      if (!targets.length) throw Error("Elige al menos una pantalla.");
+      if (!targets.length) throw Error(t("Choose at least one screen."));
       await cmd({
         action: "schedule_countdown",
         id: p?.id || null,
@@ -871,9 +940,9 @@ function planYear(cancel) {
         time: d.time,
         targets,
       });
-      toast("Inicio programado");
+      toast(t("Scheduled start"));
     },
-    p ? "Guardar cambios" : "Confirmar programación",
+    p ? t("Save changes") : t("Confirm schedule"),
   );
 }
 
@@ -882,9 +951,9 @@ function yearButtons() {
   $("#instantYear").hidden = !active().length;
   const running = keys(data.status).filter((e) => data.status[e].countdown);
   $("#yearActions").innerHTML =
-    btn("chooseYear", "monitor", "Elegir pantallas", "", "secondary") +
+    btn("chooseYear", "monitor", t("Choose screens"), "", "secondary") +
     (running.length
-      ? btn("endYear", "square", "Finalizar (" + running.length + ")")
+      ? btn("endYear", "square", t("End (") + running.length + ")")
       : "");
 }
 async function setupYear() {
@@ -902,7 +971,7 @@ async function setupYear() {
     try {
       await cmd({ action: "save_countdown", ...readYear() });
       editing = false;
-      toast("Cuenta atrás guardada");
+      toast(t("Countdown saved"));
     } catch (err) {
       toast(err.message);
     }
@@ -915,16 +984,16 @@ async function setupYear() {
       if (f.isConnected)
         f.elements.zone.innerHTML = zoneOptions(f.elements.zone.value);
     } catch {
-      toast("No se pudieron cargar las zonas horarias.");
+      toast(t("The time zones could not be loaded."));
     }
 }
 function sendYear(end) {
-  if (!end && editing) return toast("Guarda los cambios antes de emitir.");
+  if (!end && editing) return toast(t("Save the changes before starting."));
   const ids = active().filter((e) => !end || data.status[e].countdown);
   const event = data.new_year;
   const f = form(
-    end ? "Finalizar cuenta atrás" : "Emitir cuenta atrás",
-    `<p>${end ? "Las pantallas elegidas volverán a la presentación anterior o al horario vigente." : esc("Año " + event?.year + " · " + event?.zone + ". HassCast debe estar abierto en el televisor.")}</p>` +
+    end ? t("End countdown") : t("Show countdown"),
+    `<p>${end ? t("The chosen screens return to the previous presentation or the current schedule.") : esc(t("Year ") + event?.year + " · " + event?.zone + t(". HassCast must be open on the TV."))}</p>` +
       yearChoices([], ids),
     async () => {
       await cmd({
@@ -932,11 +1001,9 @@ function sendYear(end) {
         command: end ? "return" : "countdown",
         targets: new FormData(f).getAll("target"),
       });
-      toast(
-        end ? "Cuenta atrás finalizada" : "Consulta el estado en Monitoreo.",
-      );
+      toast(end ? t("Countdown ended") : t("See the state in Monitoring."));
     },
-    end ? "Finalizar" : "Emitir en selección",
+    end ? t("Finish") : t("Show on selection"),
   );
 }
 document.addEventListener("visibilitychange", () => {
@@ -945,9 +1012,9 @@ document.addEventListener("visibilitychange", () => {
 
 function settings() {
   return (
-    head("Configuración", "Conexión de los televisores con HassCast.") +
-    `<article class="settings"><h2>Servidor multimedia</h2><p>${esc(data.base || "No se detectó una dirección local")}</p><p>Los televisores necesitan acceso a esta dirección por TCP. Si están en otra VLAN, permite solo este puerto hacia el servidor. Mantenlo fuera de Internet.</p>${btn("network", "pencil", "Configurar red", "", "secondary")}</article><article class="settings"><h2>Confirmación de la reproducción</h2><p>Estimada indica la imagen prevista por el reloj. Una solicitud de descarga prueba que se pidió el archivo. Confirmada indica que la app del televisor informa de ese contenido en reproducción o pausa.</p></article>
-	 <article class="settings"><h2>Almacenamiento de vídeos</h2><p id="storage">Consultando…</p><p>Las copias de seguridad de Home Assistant no incluyen los vídeos. Guarda los originales en otro lugar.</p></article>`
+    head(t("Settings"), t("How the TVs connect to HassCast.")) +
+    `<article class="settings"><h2>${t("Media server")}</h2><p>${esc(data.base || t("No local address was found"))}</p><p>${t("The TVs need TCP access to this address. If they are on another VLAN, allow only this port to the server. Keep it off the Internet.")}</p>${btn("network", "pencil", t("Configure network"), "", "secondary")}</article><article class="settings"><h2>${t("Playback confirmation")}</h2><p>${t("Estimated is the content expected by the clock. A download request proves that the file was asked for. Confirmed means that the TV app reports that content as playing or paused.")}</p></article>
+	 <article class="settings"><h2>${t("Video storage")}</h2><p id="storage">${t("Checking…")}</p><p>${t("Home Assistant backups do not include the videos. Keep the originals somewhere else.")}</p></article>`
   );
 }
 function draw() {
@@ -976,16 +1043,16 @@ async function storage() {
   const node = $("#storage");
   try {
     const r = await (await fetch("storage")).json();
-    node.innerText = `${r.used ? bytes(r.used) : "Sin vídeos"}${r.used ? " en uso" : ""} · ${bytes(r.free)} disponibles`;
+    node.innerText = `${r.used ? bytes(r.used) : t("No videos")}${r.used ? t(" in use") : ""} · ${bytes(r.free)} ${t("available")}`;
   } catch {
-    node.innerText = "No se pudo consultar.";
+    node.innerText = t("It could not be checked.");
   }
 }
-function form(title, html, save, submit = "Guardar") {
+function form(title, html, save, submit = t("Save")) {
   const toastEl = $("#toast");
   document.body.append(toastEl);
   toastEl.hidden = true;
-  modal.innerHTML = `<form><div class="row"><h2>${esc(title)}</h2>${ib("cancel", "x", "Cerrar")}</div>${html}<footer>${btn("cancel", "x", "Cancelar", "", "ghost")}<button class="primary" type="submit">${icon("check")}${esc(submit)}</button></footer></form>`;
+  modal.innerHTML = `<form><div class="row"><h2>${esc(title)}</h2>${ib("cancel", "x", t("Close"))}</div>${html}<footer>${btn("cancel", "x", t("Cancel"), "", "ghost")}<button class="primary" type="submit">${icon("check")}${esc(submit)}</button></footer></form>`;
   const f = modal.querySelector("form");
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -1007,20 +1074,20 @@ function assign(id) {
   const ids = id ? [id] : active();
   if (!ids.length) return pairTv();
   const f = form(
-    "Asignar pantallas",
-    `<p>Marca los televisores que quieres configurar. Los demás conservarán sus ajustes.</p>
- <label>Playlist común para los marcados<select id="common">${listOpts("", "Usar selección individual")}</select></label>
+    t("Assign screens"),
+    `<p>${t("Select the TVs to configure. The others keep their settings.")}</p>
+ <label>${t("Playlist for all selected")}<select id="common">${listOpts("", t("Use individual selection"))}</select></label>
  ${ids
    .map((e, k) => {
      let s = data.screens[e];
      return `<section class="device">
  <label class="pick"><input type="checkbox" data-e="${esc(e)}" ${id ? "checked" : ""}><span>${esc(data.devices[e]?.name || s?.name)}<small>${esc(origin(e))}</small></span>${status(e)}</label>
- <fieldset ${id ? "" : "hidden disabled"}><label>Nombre<input name="n${k}" maxlength="100" required value="${esc(s?.name || data.devices[e]?.name)}"></label><label>Playlist<select name="p${k}">${listOpts(s?.playlist)}</select></label>
- <label>Grupo<input name="g${k}" placeholder="Opcional" maxlength="60" list="groups" value="${esc(s?.group)}"></label><label>Resolución<select name="q${k}">${opt("hd", "Full HD", s?.quality) + opt("uhd", "4K", s?.quality)}</select></label></fieldset></section>`;
+ <fieldset ${id ? "" : "hidden disabled"}><label>${t("Name")}<input name="n${k}" maxlength="100" required value="${esc(s?.name || data.devices[e]?.name)}"></label><label>Playlist<select name="p${k}">${listOpts(s?.playlist)}</select></label>
+ <label>${t("Group")}<input name="g${k}" placeholder="${t("Optional")}" maxlength="60" list="groups" value="${esc(s?.group)}"></label><label>${t("Resolution")}<select name="q${k}">${opt("hd", "Full HD", s?.quality) + opt("uhd", "4K", s?.quality)}</select></label></fieldset></section>`;
    })
    .join("")}
  <datalist id="groups">${[...new Set(val(data.screens).map((s) => s.group))].map((g) => opt(g, g)).join("")}</datalist>
- <small>Guardar no inicia la reproducción. Puedes quitar una pantalla desde Pantallas.</small>`,
+ <small>${t("Saving does not start playback. You can remove a screen from Screens.")}</small>`,
     async (d) => {
       let screens = {};
       ids.forEach((e, k) => {
@@ -1036,7 +1103,7 @@ function assign(id) {
       group = "";
       draw();
     },
-    "Guardar selección",
+    t("Save selection"),
   );
   f.onchange = () => {
     for (let el of all("[data-e]")) {
@@ -1057,17 +1124,18 @@ function assign(id) {
 function access(id) {
   const s = data.screens[id];
   if (s.control !== false && s.choose !== false) return "";
-  if (s.choose !== false) return "<small>El mando solo elige playlists</small>";
-  return `<small>${s.control === false ? "Mando bloqueado" : "El mando no elige playlists"}</small>`;
+  if (s.choose !== false)
+    return t("<small>The remote only chooses playlists</small>");
+  return `<small>${s.control === false ? t("Remote locked") : t("The remote cannot choose playlists")}</small>`;
 }
 function accessForm(id) {
   const s = data.screens[id];
   form(
-    "Permisos del mando",
-    `<p>Decide qué se puede hacer desde «${esc(s.name)}» con su mando. Cada televisor tiene sus propios permisos.</p>
- <label class="pick"><input name="control" type="checkbox" ${s.control === false ? "" : "checked"}><span>Controlar la reproducción<small>Pausar, avanzar, detener y volver al horario</small></span></label>
- <label class="pick"><input name="choose" type="checkbox" ${s.choose === false ? "" : "checked"}><span>Elegir playlists<small>Ver la lista y cambiar la que se reproduce</small></span></label>
- <small>La cuenta atrás de fin de año siempre se puede pausar en el propio televisor.</small>`,
+    t("Remote permissions"),
+    `<p>${t("Decide what the remote of “{}” can do. Each TV has its own permissions.", esc(s.name))}</p>
+ <label class="pick"><input name="control" type="checkbox" ${s.control === false ? "" : "checked"}><span>${t("Control playback")}<small>${t("Pause, skip, stop and return to the schedule")}</small></span></label>
+ <label class="pick"><input name="choose" type="checkbox" ${s.choose === false ? "" : "checked"}><span>${t("Choose playlists")}<small>${t("See the list and change what plays")}</small></span></label>
+ <small>${t("The New Year countdown can always be paused on the TV itself.")}</small>`,
     (d) =>
       cmd({
         action: "tv_access",
@@ -1078,17 +1146,17 @@ function accessForm(id) {
   );
 }
 const transitions = {
-  cut: "Corte directo",
-  fade: "Fundido",
-  slide: "Deslizar",
-  wipe: "Barrido",
-  zoom: "Acercar",
+  cut: t("Cut"),
+  fade: t("Fade"),
+  slide: t("Slide"),
+  wipe: t("Wipe"),
+  zoom: t("Zoom"),
 };
 const paces = {
-  400: "Rápida",
-  800: "Normal",
-  1500: "Lenta",
-  3000: "Muy lenta",
+  400: t("Fast"),
+  800: t("Normal"),
+  1500: t("Slow"),
+  3000: t("Very slow"),
 };
 const transitionOf = (p) => p.transition || { type: "fade", duration: 800 };
 // The same movement that the Google TV app draws.
@@ -1114,11 +1182,11 @@ function transit({ type, duration }, below, above) {
 function pairTv(old) {
   const s = data.screens[old];
   form(
-    s ? "Pasar a Google TV" : "Añadir Google TV",
-    `<p>Abre HassCast en el televisor. Escribe aquí el código de 6 cifras que aparece en su pantalla.</p>
- <label>Código<input name="code" required inputmode="numeric" autocomplete="off" pattern="[0-9 ]{6,7}" title="6 cifras" placeholder="000 000"></label>
- <label>Nombre de la pantalla<input name="name" required maxlength="100" placeholder="Recepción" value="${esc(s?.name)}"></label>
- <small>${s ? "Conserva la playlist, el grupo y los horarios de la pantalla anterior." : "Emparejar no inicia la reproducción."}</small>`,
+    s ? t("Move to Google TV") : t("Add Google TV"),
+    `<p>${t("Open HassCast on the TV. Enter the 6-digit code that appears on its screen.")}</p>
+ <label>${t("Code")}<input name="code" required inputmode="numeric" autocomplete="off" pattern="[0-9 ]{6,7}" title="${t("6 digits")}" placeholder="000 000"></label>
+ <label>${t("Screen name")}<input name="name" required maxlength="100" placeholder="${t("Reception")}" value="${esc(s?.name)}"></label>
+ <small>${s ? t("It keeps the playlist, group and schedules of the previous screen.") : t("Pairing does not start playback.")}</small>`,
     async (d) => {
       await cmd({
         action: "pair_tv",
@@ -1130,12 +1198,10 @@ function pairTv(old) {
       page = 1;
       draw();
       toast(
-        s
-          ? "Pantalla actualizada"
-          : "Google TV añadido. Asígnale una playlist.",
+        s ? t("Screen updated") : t("Google TV added. Assign it a playlist."),
       );
     },
-    "Emparejar",
+    t("Pair"),
   );
 }
 function targets(id, command) {
@@ -1143,23 +1209,23 @@ function targets(id, command) {
     ? [id]
     : active().filter((e) => !group || data.screens[e].group === group);
   const choices = [
-    ["play", "Reproducir desde el inicio"],
-    ["pause", "Pausar"],
-    ["resume", "Reanudar"],
-    ["previous", "Anterior"],
-    ["next", "Siguiente"],
-    ["restart", "Reiniciar"],
-    ["sync", "Sincronizar con la primera seleccionada"],
-    ["stop", "Detener"],
+    ["play", t("Play from the beginning")],
+    ["pause", t("Pause")],
+    ["resume", t("Resume")],
+    ["previous", t("Previous")],
+    ["next", t("Next")],
+    ["restart", t("Restart")],
+    ["sync", t("Synchronize with the first selected")],
+    ["stop", t("Stop")],
   ];
   const f = form(
-    id ? data.screens[id].name : "Control de pantallas",
-    `${ids.map((e) => `<label class="pick"><input type="checkbox" name="target" value="${esc(e)}" ${id || group ? "checked" : ""}><span>${esc(data.screens[e].name)}<small>${esc(data.lists[data.status[e].playlist || data.screens[e].playlist]?.name || "Sin playlist")}</small></span>${status(e)}</label>`).join("")}
- ${id ? "" : `<label>Acción<select name="command">${choices.map(([k, n]) => opt(k, n, command)).join("")}</select></label>`}
- ${id ? "" : "<small>Sincronizar copia la posición, el orden y la pausa de la primera pantalla marcada. Todas deben tener la misma playlist activa.</small>"}
- <div id="start"><label>Playlist<select name="playlist">${listOpts(id ? data.screens[id].playlist : "", "Usar la asignada a cada pantalla")}</select></label>
- ${data.automatic ? "<small>Reproducir o detener manualmente suspende los horarios de las pantallas elegidas hasta que pulses Volver al horario.</small>" : ""}
- <p>Elegir una playlist común también actualiza la asignación.</p></div>`,
+    id ? data.screens[id].name : t("Screen control"),
+    `${ids.map((e) => `<label class="pick"><input type="checkbox" name="target" value="${esc(e)}" ${id || group ? "checked" : ""}><span>${esc(data.screens[e].name)}<small>${esc(data.lists[data.status[e].playlist || data.screens[e].playlist]?.name || t("No playlist"))}</small></span>${status(e)}</label>`).join("")}
+ ${id ? "" : `<label>${t("Action")}<select name="command">${choices.map(([k, n]) => opt(k, n, command)).join("")}</select></label>`}
+ ${id ? "" : t("<small>Synchronize copies the position, order and pause of the first selected screen. All must have the same playlist active.</small>")}
+ <div id="start"><label>Playlist<select name="playlist">${listOpts(id ? data.screens[id].playlist : "", t("Use the one assigned to each screen"))}</select></label>
+ ${data.automatic ? t("<small>Playing or stopping by hand suspends the schedules of the chosen screens until you press Return to schedule.</small>") : ""}
+ <p>${t("Choosing a shared playlist also updates the assignment.")}</p></div>`,
     async (d) => {
       await cmd({
         action: "control",
@@ -1170,7 +1236,7 @@ function targets(id, command) {
       page = 0;
       draw();
     },
-    id ? "Reproducir" : "Aplicar",
+    id ? t("Play") : t("Apply"),
   );
   if (!id)
     f.onchange = () =>
@@ -1180,7 +1246,7 @@ function editor(id, copy) {
   if (!keys(data.images).length) {
     page = 2;
     draw();
-    return toast("Sube imágenes o vídeos antes de crear una playlist.");
+    return toast(t("Upload images or videos before creating a playlist."));
   }
   let p = structuredClone(
     data.lists[id] || { name: "", duration: 15, items: [] },
@@ -1189,23 +1255,29 @@ function editor(id, copy) {
     drag;
   const change = transitionOf(p);
   const f = form(
-    copy ? "Duplicar playlist" : id ? "Editar playlist" : "Nueva playlist",
+    copy
+      ? t("Duplicate playlist")
+      : id
+        ? t("Edit playlist")
+        : t("New playlist"),
     `
- <div class="fields"><label>Nombre<input name="name" required maxlength="100" placeholder="Ej. Bienvenida" value="${esc(p.name + (copy ? " (copia)" : ""))}"></label><label>Segundos por imagen<input name="duration" required type="number" min="5" max="86400" value="${p.duration}"></label></div>
- <div class="fields"><label>Al terminar<select name="repeat">${opt("1", "Repetir", p.repeat === false ? "" : "1") + opt("", "Una sola pasada", p.repeat === false ? "" : "1")}</select></label><label class="pick"><input name="shuffle" type="checkbox" ${p.shuffle ? "checked" : ""}>Orden aleatorio</label></div>
-	 <small id="ending">Con una sola pasada, la pantalla vuelve después al horario vigente o se detiene.</small>
- <div class="fields"><label>Transición<select name="type">${entries(transitions)
-   .map(([k, t]) => opt(k, t, change.type))
-   .join("")}</select></label><label>Velocidad<select name="pace">${entries(
+ <div class="fields"><label>${t("Name")}<input name="name" required maxlength="100" placeholder="${t("E.g. Welcome")}" value="${esc(p.name + (copy ? t(" (copy)") : ""))}"></label><label>${t("Seconds per image")}<input name="duration" required type="number" min="5" max="86400" value="${p.duration}"></label></div>
+ <div class="fields"><label>${t("At the end")}<select name="repeat">${opt("1", t("Repeat"), p.repeat === false ? "" : "1") + opt("", t("Play once"), p.repeat === false ? "" : "1")}</select></label><label class="pick"><input name="shuffle" type="checkbox" ${p.shuffle ? "checked" : ""}>${t("Shuffle")}</label></div>
+	 <small id="ending">${t("With Play once, the screen then returns to the current schedule or stops.")}</small>
+ <div class="fields"><label>${t("Transition")}<select name="type">${entries(
+   transitions,
+ )
+   .map(([k, name]) => opt(k, name, change.type))
+   .join("")}</select></label><label>${t("Speed")}<select name="pace">${entries(
    paces[change.duration]
      ? paces
      : { ...paces, [change.duration]: `${change.duration / 1000} s` },
  )
-   .map(([k, t]) => opt(k, t, String(change.duration)))
+   .map(([k, name]) => opt(k, name, String(change.duration)))
    .join("")}</select></label></div>
- <button type="button" id="transition" class="transition" aria-label="Ver la transición"></button>
- <small>Pulsa la muestra para repetirla. Así se verá en el televisor.</small>
- <p>Pulsa para añadir. Arrastra para ordenar. Una imagen sin tiempo propio usa el general. Un vídeo dura lo que dura, salvo que elijas un bucle.</p>
+ <button type="button" id="transition" class="transition" aria-label="${t("Watch the transition")}"></button>
+ <small>${t("Press the sample to repeat it. This is how the TV shows it.")}</small>
+ <p>${t("Press to add. Drag to sort. An image without its own time uses the general one. A video lasts its own length, unless you choose a loop.")}</p>
  <div class="picker">${val(data.images)
    .filter(usable)
    .map(
@@ -1244,14 +1316,14 @@ function editor(id, copy) {
     $("#sequence").innerHTML = items
       .map(
         (x, k) =>
-          `<div class="track" draggable="true" data-pos="${k}">${icon("grip-vertical")}${img(x.id)}<span>${esc(data.images[x.id]?.name)}</span>${clip(x.id) ? film(x, k) : pace(x, k)}${ib("up", "arrow-up", "Subir", k) + ib("down", "arrow-down", "Bajar", k) + ib("cut", "x", "Quitar", k)}</div>`,
+          `<div class="track" draggable="true" data-pos="${k}">${icon("grip-vertical")}${img(x.id)}<span>${esc(data.images[x.id]?.name)}</span>${clip(x.id) ? film(x, k) : pace(x, k)}${ib("up", "arrow-up", t("Move up"), k) + ib("down", "arrow-down", t("Move down"), k) + ib("cut", "x", t("Remove"), k)}</div>`,
       )
       .join("");
   }
   const pace = (x, k) =>
-    `<input type="number" aria-label="Segundos del elemento ${k + 1}" min="5" max="86400" value="${x.duration ?? ""}" placeholder="Seg.">`;
+    `<input type="number" aria-label="${t("Seconds of item")} ${k + 1}" min="5" max="86400" value="${x.duration ?? ""}" placeholder="${t("Sec.")}">`;
   const film = (x, k) =>
-    `<select data-loop aria-label="Repetición del elemento ${k + 1}">${opt("", "Una vez · " + clock(clip(x.id).duration), x.duration ? "1" : "") + opt("1", "En bucle durante", x.duration ? "1" : "")}</select>${x.duration ? pace(x, k) : ""}${ib("sound", x.sound ? "volume-2" : "volume-x", x.sound ? "Con sonido" : "Sin sonido", k)}`;
+    `<select data-loop aria-label="${t("Repetition of item")} ${k + 1}">${opt("", t("Once · ") + clock(clip(x.id).duration), x.duration ? "1" : "") + opt("1", t("Loop for"), x.duration ? "1" : "")}</select>${x.duration ? pace(x, k) : ""}${ib("sound", x.sound ? "volume-2" : "volume-x", x.sound ? t("Sound on") : t("Sound off"), k)}`;
   function move(a, b) {
     if (b >= 0 && b < items.length) {
       items.splice(b, 0, items.splice(a, 1)[0]);
@@ -1321,7 +1393,7 @@ function show(id, playlist) {
       (clip(x.id)?.ready && !clip(x.id).missing
         ? `<video src="video/${x.id}?v=${data.images[x.id].rev}" poster="image/${x.id}/uhd?v=${data.images[x.id].rev}" autoplay playsinline ${playlist ? (x.sound ? "" : "muted") : "controls"} ${x.duration || slides.length === 1 ? "loop" : ""}></video>`
         : "") +
-      ib("closepreview", "x", "Cerrar vista previa");
+      ib("closepreview", "x", t("Close preview"));
     if (old && playlist) {
       preview.prepend(old);
       transit(transitionOf(p), old, preview.querySelector("img:last-of-type"));
@@ -1344,7 +1416,9 @@ async function post(path, body) {
   });
   const answer = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const error = Error(answer.error || "No se pudo subir el archivo.");
+    const error = Error(
+      say(answer.error) || t("The file could not be uploaded."),
+    );
     error.final = r.status === 400;
     throw error;
   }
@@ -1381,7 +1455,7 @@ function sending(name, share) {
   const bar = $("#sending");
   bar.hidden = share === undefined;
   if (bar.hidden) return;
-  bar.innerHTML = `<span>${esc(name)}</span><small>${share === 1 ? "Comprobando…" : Math.floor(share * 100) + " %"}</small><progress max="1" value="${share}"></progress>`;
+  bar.innerHTML = `<span>${esc(name)}</span><small>${share === 1 ? t("Verifying…") : Math.floor(share * 100) + " %"}</small><progress max="1" value="${share}"></progress>`;
 }
 window.onbeforeunload = (e) => uploading && e.preventDefault();
 async function upload(items) {
@@ -1393,18 +1467,19 @@ async function upload(items) {
   files.value = "";
   uploading++;
   for (const file of items) {
-    const name = file.name.replace(/[.][^.]+$/, "").slice(0, 100) || "Archivo";
+    const name = file.name.replace(/[.][^.]+$/, "").slice(0, 100) || t("File");
     try {
-      if (!file.size) throw Error("El archivo está vacío.");
+      if (!file.size) throw Error(t("The file is empty."));
       if (/^image[/](jpeg|png|webp)$/.test(file.type)) {
         if (file.size > 20 * 1024 * 1024)
-          throw Error("Máximo 20 MB por imagen.");
+          throw Error(t("20 MB per image at most."));
         await api(
           "upload?" + new URLSearchParams({ name, category, replace }),
           file,
         );
       } else {
-        if (file.size > 4 * 1024 ** 3) throw Error("Máximo 4 GB por vídeo.");
+        if (file.size > 4 * 1024 ** 3)
+          throw Error(t("4 GB per video at most."));
         await pieces(file, name, replace);
       }
       ok++;
@@ -1414,16 +1489,16 @@ async function upload(items) {
   }
   uploading--;
   if (!uploading) sending();
-  toast(errors.join("\n") || `Archivos guardados · ${ok}`);
+  toast(errors.join("\n") || `${t("Files saved")} · ${ok}`);
 }
 async function browse(path = "") {
   const res = await fetch("local?" + new URLSearchParams({ path }));
   const r = await res.json();
-  if (!res.ok) throw Error(r.error);
+  if (!res.ok) throw Error(say(r.error));
   const f = form(
-    "Añadir desde Home Assistant",
-    `<p>Carpeta Media${r.path ? " / " + esc(r.path.replaceAll("/", " / ")) : ""}. HassCast guarda una copia preparada y no cambia el original.</p>
-	 ${r.parent === null ? "" : btn("local", "chevron-left", "Volver", r.parent, "ghost")}
+    t("Add from Home Assistant"),
+    `<p>${t("Media folder{}. HassCast keeps a prepared copy and does not change the original.", r.path ? " / " + esc(r.path.replaceAll("/", " / ")) : "")}</p>
+	 ${r.parent === null ? "" : btn("local", "chevron-left", t("Back"), r.parent, "ghost")}
 	 <div class="files">${
      r.entries
        .map((x) =>
@@ -1431,16 +1506,16 @@ async function browse(path = "") {
            ? btn("local", "folder", x.name, x.path, "ghost")
            : `<label class="pick"><input type="checkbox" name="file" value="${esc(x.path)}"><span>${esc(x.name)}<small>${bytes(x.size)}</small></span></label>`,
        )
-       .join("") || "<p>No hay imágenes ni vídeos en esta carpeta.</p>"
+       .join("") || t("<p>This folder has no images or videos.</p>")
    }</div>`,
     async () => {
       const chosen = new FormData(f).getAll("file");
-      if (!chosen.length) throw Error("Elige al menos un archivo.");
+      if (!chosen.length) throw Error(t("Choose at least one file."));
       for (const path of chosen)
         update(await post("local", JSON.stringify({ path, category })));
-      toast(`Archivos añadidos · ${chosen.length}`);
+      toast(`${t("Files added")} · ${chosen.length}`);
     },
-    "Añadir",
+    t("Add"),
   );
 }
 files.onchange = () => upload(files.files);
@@ -1495,7 +1570,7 @@ document.onclick = async (event) => {
     if (act === "demo") {
       demo = !demo;
       b.innerHTML =
-        icon("timer") + (demo ? "Ver hora real" : "Simular medianoche");
+        icon("timer") + (demo ? t("View real time") : t("Simulate midnight"));
       showYear();
     }
     if (act === "reconnect") showYear();
@@ -1534,7 +1609,7 @@ document.onclick = async (event) => {
     if (act === "tv_access") accessForm(id);
     if (act === "discover") {
       await cmd({ action: "discover" });
-      toast("Dispositivos actualizados");
+      toast(t("Devices refreshed"));
     }
     if (
       [
@@ -1562,24 +1637,24 @@ document.onclick = async (event) => {
     if (act === "edit_image") {
       const i = data.images[id];
       form(
-        i.video ? "Editar vídeo" : "Editar imagen",
-        `<label>Nombre<input required name="name" maxlength="100" value="${esc(i.name)}"></label><label>Categoría<input name="category" maxlength="60" value="${esc(i.category)}"></label>`,
+        i.video ? t("Edit video") : t("Edit image"),
+        `<label>${t("Name")}<input required name="name" maxlength="100" value="${esc(i.name)}"></label><label>${t("Category")}<input name="category" maxlength="60" value="${esc(i.category)}"></label>`,
         (d) => cmd({ ...d, id, action: act }),
       );
     }
     if (["delete_image", "delete_playlist", "remove"].includes(act)) {
       let name = (data.images[id] || data.lists[id] || data.screens[id]).name;
       form(
-        act === "remove" ? "Quitar pantalla" : "Eliminar elemento",
-        `<p>¿Quieres quitar «${esc(name)}» de HassCast?</p>${act === "remove" && isTv(id) ? "<p>Para volver a usar este televisor tendrás que emparejarlo otra vez.</p>" : ""}`,
+        act === "remove" ? t("Remove screen") : t("Delete item"),
+        `<p>${t("Remove “{}” from HassCast?", esc(name))}</p>${act === "remove" && isTv(id) ? t("<p>To use this TV again you will have to pair it once more.</p>") : ""}`,
         () => cmd({ action: act, id }),
-        "Confirmar",
+        t("Confirm"),
       );
     }
     if (act === "network")
       form(
-        "Configurar red",
-        `<label>IPv4 de Home Assistant<input name="host" value="${esc(data.host)}" placeholder="Automática"></label><label>Puerto externo<input type="number" min="1" max="65535" name="port" required value="${data.port}"></label><small>Usa el mismo puerto publicado en Red de la app. Deja la IP vacía para detección automática.</small>`,
+        t("Configure network"),
+        `<label>${t("Home Assistant IPv4")}<input name="host" value="${esc(data.host)}" placeholder="${t("Automatic")}"></label><label>${t("External port")}<input type="number" min="1" max="65535" name="port" required value="${data.port}"></label><small>${t("Use the port published in the Network section of the app. Leave the IP empty to detect it automatically.")}</small>`,
         (d) => cmd({ ...d, action: "settings" }),
       );
   } catch (e) {
@@ -1592,5 +1667,5 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("click", (e) => {
   if (e.target.id === "animation") e.target.classList.remove("wide");
 });
-api("state").catch(() => toast("No se pudo cargar el panel. Reintentando…"));
+api("state").catch(() => toast(t("The panel could not load. Retrying…")));
 live();

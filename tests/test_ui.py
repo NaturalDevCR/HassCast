@@ -41,7 +41,7 @@ async def test_interface(tmp_path, width, aiohttp_server):
 
         await page.locator(".welcome").wait_for()
         await snap("inicio")
-        await press("Biblioteca")
+        await press("Library")
         await page.locator("#files").set_input_files(
             [
                 dict(name=f"Slide{i}.png", mimeType="image/png", buffer=picture())
@@ -50,77 +50,77 @@ async def test_interface(tmp_path, width, aiohttp_server):
         )
         await page.locator(".photo").nth(1).wait_for()
         await press("Playlists")
-        await press("Nueva playlist")
-        await page.locator("[name=name]").fill("Presentación")
+        await press("New playlist")
+        await page.locator("[name=name]").fill("Welcome loop")
         for i in range(2):
             await page.locator("[data-add]").nth(i).click()
-        await page.locator("[name=type]").select_option(label="Deslizar")
-        await page.locator("[name=pace]").select_option(label="Lenta")
+        await page.locator("[name=type]").select_option(label="Slide")
+        await page.locator("[name=pace]").select_option(label="Slow")
         await page.wait_for_function(
             "document.querySelector('#transition').getAnimations({subtree:true}).length===2"
         )
         await snap("transicion")
-        await press("Subir")
-        await press("Guardar")
+        await press("Move up")
+        await press("Save")
         await page.locator("#modal").wait_for(state="hidden")
         saved = next(iter(engine.lib.config["lists"].values()))
         assert saved["transition"] == {"type": "slide", "duration": 1500}
         assert saved["repeat"] is True
-        await press("Fin de año")
-        await press("Configurar pantallas")
+        await press("New Year")
+        await press("Configure screens")
         assert not await page.locator("[data-e]:checked").count()
-        await press("Cancelar")
+        await press("Cancel")
         # Two televisions and one Cast screen kept from an earlier version.
         blank = dict(playlist="", quality="hd", group="")
         names = {e: d["name"] for e, d in engine.devices.items()}
         names["media_player.old"] = "Terraza"
         engine.lib.save(screens={e: {"name": n, **blank} for e, n in names.items()})
         await page.reload()
-        await press("Resumen")
+        await press("Overview")
         await page.get_by_text("Terraza").wait_for()
-        await press("Pantallas")
-        await page.get_by_text("Google Cast · Ya no funciona").wait_for()
-        await press("Pasar a Google TV")
+        await press("Screens")
+        await page.get_by_text("Google Cast · No longer works").wait_for()
+        await press("Move to Google TV")
         assert await page.locator("[name=name]").input_value() == "Terraza"
-        await press("Cancelar")
-        await press("Quitar Terraza")
-        await press("Confirmar")
+        await press("Cancel")
+        await press("Remove Terraza")
+        await press("Confirm")
         await page.locator("#modal").wait_for(state="hidden")
-        await press("Configurar varias")
-        await page.locator("#common").select_option(label="Presentación")
+        await press("Configure several")
+        await page.locator("#common").select_option(label="Welcome loop")
         for check in await page.locator("[data-e]").all():
             await check.check()
         await snap("asignar")
-        await press("Guardar selección")
+        await press("Save selection")
         await page.locator("#modal").wait_for(state="hidden")
         assert len(engine.lib.config["screens"]) == 2 and not engine.player.calls
         assert all(row["playlist"] for row in engine.lib.config["screens"].values())
-        await press("Fin de año")
+        await press("New Year")
         await page.locator("[name=zone]").select_option("Asia/Tokyo")
         await page.wait_for_function(
             "document.querySelector('#eventTime').innerText.includes('Asia/Tokyo') && document.querySelector('#animation').naturalWidth>0"
         )
         await snap("contador")
         await page.locator("[name=background]").select_option(index=1)
-        await press("Guardar cuenta atrás")
+        await press("Save countdown")
         await page.wait_for_function(
             "data.countdown.zone==='Asia/Tokyo' && !!data.countdown.background"
         )
-        await press("Simular medianoche")
+        await press("Simulate midnight")
         await page.wait_for_function(
-            "document.querySelector('#eventTime').innerText.includes('Simulación')"
+            "document.querySelector('#eventTime').innerText.includes('Simulation')"
         )
-        await press("Elegir pantallas")
+        await press("Choose screens")
         assert await page.locator("[name=target]:checked").count() == 0
-        await press("Cancelar")
+        await press("Cancel")
         assert not engine.player.calls
-        await press("Ver hora real")
-        await press("Programar inicio")
+        await press("View real time")
+        await press("Schedule start")
         assert await page.locator("[name=target]:checked").count() == 0
         await page.locator("[name=time]").fill("23:55")
         await page.locator("[name=target]").last.check()
         await snap("programar")
-        await press("Confirmar programación")
+        await press("Confirm schedule")
         await page.locator("#modal").wait_for(state="hidden")
         plan = engine.lib.config["countdown_schedule"]
         assert (
@@ -129,64 +129,64 @@ async def test_interface(tmp_path, width, aiohttp_server):
             and plan["event"]["zone"] == "Asia/Tokyo"
         )
         await snap("programado")
-        await press("Editar inicio")
+        await press("Edit start")
         assert await page.locator("[name=target]:checked").count() == 1
         await page.locator("[name=target]").first.check()
-        await press("Guardar cambios")
+        await press("Save changes")
         await page.locator("#modal").wait_for(state="hidden")
         assert len(engine.lib.config["countdown_schedule"]["targets"]) == 2
-        await press("Programación")
-        await press("Ver cuenta atrás")
-        await press("Cancelar inicio")
-        await press("Sí, cancelar inicio")
+        await press("Schedule")
+        await press("View countdown")
+        await press("Cancel start")
+        await press("Yes, cancel start")
         await page.locator("#modal").wait_for(state="hidden")
         assert (
             engine.lib.config["countdown_schedule"] is None and not engine.player.calls
         )
-        await press("Programación")
-        await press("Nuevo horario")
+        await press("Schedule")
+        await press("New schedule")
         await page.locator("[name=name]").fill("Desayuno")
-        await page.locator("[name=playlist]").select_option(label="Presentación")
+        await page.locator("[name=playlist]").select_option(label="Welcome loop")
         for check in await page.locator("[name=targets]").all():
             await check.check()
         await page.locator("[name=enabled]").check()
         await snap("horario")
-        await press("Guardar horario")
+        await press("Save schedule")
         await page.locator("#modal").wait_for(state="hidden")
         assert not engine.lib.config["automatic"] and not engine.player.calls
         assert await page.locator(".slot").count() == 5
         await snap("agenda")
-        await press("Semana siguiente")
-        await press("Hoy")
-        await press("Editar horario")
+        await press("Next week")
+        await press("Today")
+        await press("Edit schedule")
         await page.locator("[name=kind]").select_option("date")
         await page.locator("[name=start]").fill("22:00")
         await page.locator("[name=end]").fill("02:00")
-        await press("Guardar horario")
+        await press("Save schedule")
         await page.locator("#modal").wait_for(state="hidden")
-        await press("Habilitado")
-        await press("Confirmar")
+        await press("Enabled")
+        await press("Confirm")
         await page.locator("#modal").wait_for(state="hidden")
         assert not next(iter(engine.lib.config["rules"].values()))["enabled"]
         assert not engine.player.calls
-        await press("Resumen")
+        await press("Overview")
         await snap("resumen")
-        await press("Controlar selección")
+        await press("Control selection")
         for check in await page.locator("[name=target]").all():
             await check.check()
-        await press("Aplicar")
+        await press("Apply")
         await page.locator("#modal").wait_for(state="hidden")
-        await press("Pausar")
-        await press("Reanudar")
-        await press("Siguiente")
-        await press("Detener")
-        await page.locator("[aria-label=Reproducir]").wait_for()
+        await press("Pause")
+        await press("Resume")
+        await press("Next")
+        await press("Stop")
+        await page.locator("[aria-label=Play]").wait_for()
         assert len(engine.sessions) == 1
-        await press("Monitoreo")
+        await press("Monitoring")
         await page.locator(".event").first.wait_for()
         await snap("historial")
         await page.locator("#hKind").select_option("error")
-        await page.get_by_text("No hay eventos para estos filtros.").wait_for()
+        await page.get_by_text("No events match these filters.").wait_for()
         assert not errors
         await browser.close()
     engine.lib.db.close()
@@ -222,37 +222,37 @@ async def test_google_tv(tmp_path, width, aiohttp_server):
         await page.locator(".welcome").wait_for()
         await snap("tv-inicio")
         code = hub.request("Chromecast <b>")["code"]
-        await press("Añadir Google TV")
-        await page.locator("[name=name]").fill("Recepción")
+        await press("Add Google TV")
+        await page.locator("[name=name]").fill("Reception")
         await page.locator("[name=code]").fill(
             "111111" if code != "111111" else "222222"
         )
-        await press("Emparejar")
-        await page.get_by_text("Código incorrecto o caducado").wait_for()
+        await press("Pair")
+        await page.get_by_text("Wrong or expired code").wait_for()
         await page.locator("[name=code]").fill(f"{code[:3]} {code[3:]}")
         await snap("tv-codigo")
-        await press("Emparejar")
+        await press("Pair")
         await page.locator("#modal").wait_for(state="hidden")
         await page.get_by_text("Google TV · Chromecast <b>").wait_for()
         screen = next(iter(engine.lib.config["screens"]))
-        await press("Permisos del mando")
+        await press("Remote permissions")
         await page.locator("[name=choose]").uncheck()
         await snap("tv-permisos")
-        await press("Guardar")
-        await page.get_by_text("El mando no elige playlists").wait_for()
+        await press("Save")
+        await page.get_by_text("The remote cannot choose playlists").wait_for()
         row = engine.lib.config["screens"][screen]
         assert row["control"] is True and row["choose"] is False
         await snap("tv-pantallas")
-        await press("Editar")
-        await press("Guardar selección")
+        await press("Edit")
+        await press("Save selection")
         await page.locator("#modal").wait_for(state="hidden")
-        await press("Monitoreo")
+        await press("Monitoring")
         await page.locator(".diagnostic").wait_for()
         await snap("tv-monitoreo")
-        await press("Pantallas")
-        await press("Quitar")
-        await page.get_by_text("tendrás que emparejarlo otra vez").wait_for()
-        await press("Confirmar")
+        await press("Screens")
+        await press("Remove")
+        await page.get_by_text("you will have to pair it once more").wait_for()
+        await press("Confirm")
         await page.locator("#modal").wait_for(state="hidden")
         assert not lib.televisions and not engine.lib.config["screens"]
         assert not errors
@@ -285,16 +285,16 @@ async def test_videos(tmp_path, width, aiohttp_server, samples):  # noqa: F811
                 "document.documentElement.scrollWidth <= innerWidth"
             )
 
-        await press("Biblioteca")
+        await press("Library")
         await page.locator("#files").set_input_files(samples / "plain.mp4")
-        await page.get_by_text("Preparando · 0 %").wait_for()
+        await page.get_by_text("Preparing · 0%").wait_for()
         await snap("preparando")
         await settle(studio)
-        await page.get_by_text("Preparando").wait_for(state="detached")
-        await press("Añadir desde Home Assistant")
+        await page.get_by_text("Preparing").wait_for(state="detached")
+        await press("Add from Home Assistant")
         await page.get_by_label("hdr.mkv").check()
         await snap("origen")
-        await press("Añadir")
+        await press("Add")
         await page.locator("#modal").wait_for(state="hidden")
         await settle(studio)
         await page.locator(".mark").nth(1).wait_for()
@@ -303,20 +303,20 @@ async def test_videos(tmp_path, width, aiohttp_server, samples):  # noqa: F811
         await page.wait_for_function(
             "document.querySelector('#preview video').currentTime > 0.1"
         )
-        await press("Cerrar vista previa")
+        await press("Close preview")
         await page.locator("#preview video").wait_for(state="detached")
         await press("Playlists")
-        await press("Nueva playlist")
+        await press("New playlist")
         await page.locator("[name=name]").fill("Cine")
         for i in range(2):
             await page.locator("[data-add]").nth(i).click()
         await page.locator("[data-loop]").first.select_option("1")
         assert await page.locator(".track input").input_value() == "60"
         await page.locator("[data-act=sound]").last.click()
-        await page.locator("[name=repeat]").select_option(label="Una sola pasada")
+        await page.locator("[name=repeat]").select_option(label="Play once")
         await page.locator("#sequence").scroll_into_view_if_needed()
         await snap("cine")
-        await press("Guardar")
+        await press("Save")
         await page.locator("#modal").wait_for(state="hidden")
         saved = next(iter(lib.config["lists"].values()))
         assert saved["repeat"] is False
@@ -324,9 +324,32 @@ async def test_videos(tmp_path, width, aiohttp_server, samples):  # noqa: F811
             (60, False),
             (None, True),
         ]
-        await page.get_by_text("1:02 · En orden · Una sola pasada").wait_for()
-        await press("Configuración")
-        await page.get_by_text("disponibles").wait_for()
+        await page.get_by_text("1:02 · In order · Play once").wait_for()
+        await press("Settings")
+        await page.get_by_text("available").wait_for()
         assert not errors
         await browser.close()
     lib.db.close()
+
+
+async def test_language(aiohttp_server):
+    engine = Engine(Library(":memory:"), None)
+    server = await aiohttp_server(management(engine, "127.0.0.1"))
+    engine.lib.history.record(1, "tv:a", "Lobby", "error", "Sin conexión.")
+    async with playwright.async_playwright() as pw:
+        browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL"))
+        page = await browser.new_page(locale="es-CR")
+        page.set_default_timeout(3500)
+        await page.goto(str(server.make_url("/")))
+        button = page.get_by_role("button", name="Biblioteca", exact=True)
+        await button.wait_for()
+        assert await page.locator("html").get_attribute("lang") == "es"
+        await page.locator("#language").select_option("en")
+        await page.get_by_role("button", name="Library", exact=True).wait_for()
+        # The choice stays, and covers what older versions wrote in Spanish.
+        await page.reload()
+        await page.get_by_role("button", name="Monitoring", exact=True).click()
+        await page.get_by_text("No connection.").wait_for()
+        await page.locator("#language").select_option("es")
+        await button.wait_for()
+        await browser.close()

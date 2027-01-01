@@ -27,8 +27,8 @@ SAFE = ["-protocol_whitelist", "file,pipe", "-format_whitelist", CONTAINERS]
 # Every television decodes these sounds. An empty name is a silent video.
 VOICES = {"", "aac", "mp3", "opus", "vorbis", "flac"}
 DIRECT = {"h264", "hevc", "vp9", "av1"}
-INVALID = "Archivo no válido. Usa un vídeo MP4, MOV, MKV, WebM, AVI, MPEG o WMV."
-FULL = "No hay espacio suficiente en Home Assistant para este vídeo."
+INVALID = "Invalid file. Use an MP4, MOV, MKV, WebM, AVI, MPEG or WMV video."
+FULL = "Home Assistant does not have enough space for this video."
 # HDR needs a tone curve, or ordinary televisions show washed-out colours.
 TONEMAP = (
     "zscale=t=linear:npl=100:tin={}:min=bt2020nc:pin=bt2020:rin=tv,"
@@ -277,7 +277,7 @@ class Studio:
         self.expire()
         size = d["size"]
         if type(size) is not int or not 0 < size <= LIMIT:
-            raise ValueError("El archivo supera el máximo de 4 GB.")
+            raise ValueError("The file is larger than 4 GB.")
         # The upload and its converted version exist at the same time.
         self.need(size * 2 + sum(u.size * 2 for u in self.uploads.values()))
         i = uid()
@@ -290,11 +290,11 @@ class Studio:
     async def piece(self, i, offset, data):
         upload = self.uploads.get(i)
         if not upload:
-            raise ValueError("La subida caducó. Empieza de nuevo.")
+            raise ValueError("The upload expired. Start again.")
         have = upload.path.stat().st_size
         # A repeated piece overwrites itself after a lost answer.
         if not 0 <= offset <= have or offset + len(data) > upload.size:
-            raise ValueError("La subida se interrumpió. Empieza de nuevo.")
+            raise ValueError("The upload was interrupted. Start again.")
         upload.touched = time.monotonic()
 
         def write():
@@ -307,7 +307,7 @@ class Studio:
     async def finish(self, i):
         upload = self.uploads.get(i)
         if not upload or upload.path.stat().st_size != upload.size:
-            raise ValueError("La subida está incompleta. Empieza de nuevo.")
+            raise ValueError("The upload is incomplete. Start again.")
         try:
             return await self.ingest(
                 upload.path, upload.name, upload.category, upload.replace
@@ -324,7 +324,7 @@ class Studio:
         root = self.local.resolve()
         target = (root / path.lstrip("/")).resolve()
         if not target.is_relative_to(root) or not target.exists():
-            raise ValueError("No existe ese archivo en Home Assistant.")
+            raise ValueError("That file does not exist in Home Assistant.")
         return target
 
     def browse(self, path=""):
@@ -360,7 +360,7 @@ class Studio:
         target = self.find(path)
         size = target.stat().st_size
         if size > LIMIT:
-            raise ValueError("El archivo supera el máximo de 4 GB.")
+            raise ValueError("The file is larger than 4 GB.")
         self.need(size)
         return await self.ingest(target, name or target.stem, category, join=join)
 
@@ -433,7 +433,7 @@ class Studio:
                     line = None
                     quiet += 0 if stopped else 2
                     if quiet > 300:
-                        raise ValueError("El vídeo no avanza al convertirlo.") from None
+                        raise ValueError("The video conversion is stuck.") from None
                 # The midnight countdown needs the processor.
                 if stopped != bool(self.busy()):
                     stopped = not stopped
@@ -452,7 +452,7 @@ class Studio:
                 logging.getLogger(__name__).warning(
                     "FFmpeg: %s", (await log).decode(errors="replace")[-600:]
                 )
-                raise ValueError("No se pudo convertir este vídeo.")
+                raise ValueError("This video could not be converted.")
         finally:
             if process.returncode is None:
                 process.kill()
@@ -482,7 +482,7 @@ class Studio:
                 )
                 made = await probe(target)
                 if made["duration"] < 0.5:
-                    raise ValueError("El vídeo dura menos de medio segundo.")
+                    raise ValueError("The video is shorter than half a second.")
                 variants[kind] = dict(
                     file=target.name,
                     codec=made["codec"] + ("10" if made["depth"] > 8 else ""),
@@ -518,7 +518,9 @@ class Studio:
                 source, lambda percent: self.lib.advance(i, percent)
             )
         except (ValueError, OSError) as exc:
-            text = str(exc) if type(exc) is ValueError else "No se pudo leer el vídeo."
+            text = (
+                str(exc) if type(exc) is ValueError else "The video could not be read."
+            )
             async with self.mutex:
                 self.lib.fail_video(i, text)
         else:
@@ -548,9 +550,9 @@ class Studio:
                 await asyncio.wait({self.job})
                 if not self.job.cancelled() and self.job.exception():
                     logging.getLogger(__name__).error(
-                        "Error al convertir un vídeo", exc_info=self.job.exception()
+                        "Error while converting a video", exc_info=self.job.exception()
                     )
-                    self.lib.fail_video(self.current, "No se pudo convertir el vídeo.")
+                    self.lib.fail_video(self.current, "The video conversion failed.")
                     self.discard(source)
                 self.current = None
         finally:

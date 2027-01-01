@@ -27,17 +27,29 @@ ZONES = sorted(
     if not z.startswith(("posix/", "right/")) and z != "localtime"
 )
 
+# Settings saved before this choice existed keep the words that they had.
+WORDS = {
+    "en": ("C O U N T D O W N", "T O W A R D S", "D A Y S", "H O U R S")
+    + ("M I N U T E S", "S E C O N D S"),
+    "es": ("C U E N T A    A T R Á S", "R U M B O   A", "D Í A S", "H O R A S")
+    + ("M I N U T O S", "S E G U N D O S"),
+}
+
 
 def settings(d, images):
     zone = d["zone"]
     if zone and zone not in ZONES:
-        raise ValueError("Zona horaria desconocida.")
+        raise ValueError("Unknown time zone.")
     if d["background"] and d["background"] not in images:
-        raise ValueError("Elige un fondo de la biblioteca.")
+        raise ValueError("Choose a background from the library.")
     headline = " ".join(d["headline"].split())
     if not 1 <= len(headline) <= 42:
-        raise ValueError("Escribe un saludo de hasta 42 caracteres.")
+        raise ValueError("Write a greeting of up to 42 characters.")
+    language = d.get("language", "es")
+    if language not in WORDS:
+        raise ValueError("Unknown language.")
     return {
+        "language": language,
         "zone": zone or "",
         "headline": headline,
         "background": d["background"] or "",
@@ -47,7 +59,7 @@ def settings(d, images):
 def target(config, ha_zone, wall):
     zone = ZoneInfo(config["zone"]) if config["zone"] else ha_zone
     if not zone:
-        raise ValueError("Selecciona una zona horaria.")
+        raise ValueError("Select a time zone.")
     now = datetime.fromtimestamp(wall, zone)
     year = now.year + 1
     if now.month == 1 and now.day == 1 and now.hour == 0 and now.minute < 2:
@@ -62,27 +74,29 @@ def schedule(d, cfg, ha_zone, wall):
     plan = cfg["countdown_schedule"]
     event = plan["event"] if plan else target(cfg["countdown"], ha_zone, wall)
     if event["zone"] != d["zone"]:
-        raise ValueError("La zona horaria cambió. Vuelve a abrir el formulario.")
+        raise ValueError("The time zone changed. Open the form again.")
     targets = d["targets"]
     if (
         not isinstance(targets, list)
         or not targets
         or any(e not in cfg["screens"] for e in targets)
     ):
-        raise ValueError("Elige al menos una pantalla configurada.")
+        raise ValueError("Choose at least one configured screen.")
     value = f"{d['date']} {d['time']}"
     try:
         local = datetime.strptime(value, "%Y-%m-%d %H:%M")
     except ValueError:
-        raise ValueError("Elige una fecha y una hora válidas.") from None
+        raise ValueError("Choose a valid date and time.") from None
     zone = ZoneInfo(event["zone"])
     start = local.replace(tzinfo=zone).timestamp()
     if datetime.fromtimestamp(start, zone).strftime("%Y-%m-%d %H:%M") != value:
-        raise ValueError("La hora indicada no existe en esta zona.")
+        raise ValueError("That time does not exist in this time zone.")
     if local.replace(tzinfo=zone, fold=1).timestamp() != start:
-        raise ValueError("La hora se repite por el cambio de horario. Elige otra.")
+        raise ValueError(
+            "That time happens twice because of the clock change. Choose another."
+        )
     if not wall < start < event["midnight"]:
-        raise ValueError("Elige una hora futura anterior a la medianoche de Año Nuevo.")
+        raise ValueError("Choose a future time before New Year's midnight.")
     return dict(
         id=secrets.token_hex(12),
         start=start,
@@ -269,26 +283,27 @@ class Scene:
                 )
             d.polygon([(640, y - 6), (646, y), (640, y + 6), (634, y)], fill=gold)
 
+        words = WORDS[self.config.get("language", "es")]
         if t >= 0:
             ornament(139)
             title(self.config["headline"], 245, 81, True, 500)
             title(year, 423, 204, True, 600, gold)
             ornament(585)
         elif t >= -10:
-            title("R U M B O   A   " + year, 112, 25, color=gold)
+            title(words[1] + "   " + year, 112, 25, color=gold)
             d.ellipse((441, 160, 839, 558), outline=(*gold, 60), width=2)
             title(str(ceil(-t)), 348, 235, False, 600)
             ornament(613)
         else:
-            title("C U E N T A    A T R Á S", 112, 23, weight=600, color=gold)
+            title(words[0], 112, 23, weight=600, color=gold)
             title(year, 223, 126, True, 500, white)
             ornament(326)
             total = ceil(-t)
             values = [
-                (total // 86400, "D Í A S"),
-                (total // 3600 % 24, "H O R A S"),
-                (total // 60 % 60, "M I N U T O S"),
-                (total % 60, "S E G U N D O S"),
+                (total // 86400, words[2]),
+                (total // 3600 % 24, words[3]),
+                (total // 60 % 60, words[4]),
+                (total % 60, words[5]),
             ]
             if total < 86400:
                 values = values[1:]
@@ -356,7 +371,7 @@ class Live:
                     raise TimeoutError
             except TimeoutError:
                 await self.close()
-                raise ValueError("No se pudo iniciar el vídeo de fin de año.") from None
+                raise ValueError("The New Year video could not start.") from None
 
     async def close(self):
         if self.task:
@@ -413,9 +428,7 @@ class Live:
                     self.profile = PROFILES[profile]
                     profile = await self.render(binary, scene, profile)
         except Exception:
-            logging.getLogger(__name__).exception(
-                "Error en el codificador de fin de año"
-            )
+            logging.getLogger(__name__).exception("Error in the New Year encoder")
         finally:
             self.folder = None
             self.ready.set()

@@ -21,7 +21,7 @@ def uid():
 
 def label(s):
     if not isinstance(s, str) or not 1 <= len(s.strip()) <= 100:
-        raise ValueError("El nombre debe tener entre 1 y 100 caracteres.")
+        raise ValueError("The name must have 1 to 100 characters.")
     return s.strip()
 
 
@@ -31,7 +31,7 @@ TRANSITION = {"type": "fade", "duration": 800}
 
 def seconds(n):
     if type(n) is not int or not 5 <= n <= 86400:
-        raise ValueError("Elige una duración de 5 a 86400 segundos.")
+        raise ValueError("Choose a duration from 5 to 86400 seconds.")
     return n
 
 
@@ -45,7 +45,7 @@ def transition(d):
         or type(d.get("duration")) is not int
         or not 200 <= d["duration"] <= 3000
     ):
-        raise ValueError("Elige una transición de la lista, de 0,2 a 3 segundos.")
+        raise ValueError("Choose a transition from the list, from 0.2 to 3 seconds.")
     return dict(type=d["type"], duration=d["duration"])
 
 
@@ -55,7 +55,7 @@ def render(data):
             if src.width * src.height > 32_000_000 or getattr(
                 src, "is_animated", False
             ):
-                raise ValueError("Usa una imagen fija de hasta 32 megapíxeles.")
+                raise ValueError("Use a still image of up to 32 megapixels.")
             src.draft("RGB", (3840, 2160))
             img = ImageOps.exif_transpose(src)
             if img.has_transparency_data:
@@ -78,7 +78,7 @@ def render(data):
         OSError,
         SyntaxError,
     ) as exc:
-        raise ValueError("Archivo no válido. Usa JPG, PNG, WebP, AVIF o HEIC.") from exc
+        raise ValueError("Invalid file. Use JPG, PNG, WebP, AVIF or HEIC.") from exc
 
 
 class Library:
@@ -114,9 +114,10 @@ class Library:
             "holds": [],
             "countdown_schedule": None,
             "countdown": {
+                "language": "en",
                 "zone": "",
                 "background": "",
-                "headline": "Feliz Año Nuevo",
+                "headline": "Happy New Year",
             },
         }
         self.config.update(
@@ -192,9 +193,9 @@ class Library:
         with self.db:
             if replace:
                 if replace not in self.images:
-                    raise ValueError("La imagen ya no existe.")
+                    raise ValueError("The image no longer exists.")
                 if "video" in self.images[replace] and not video:
-                    raise ValueError("Reemplaza un vídeo por otro vídeo.")
+                    raise ValueError("Replace a video with another video.")
                 self.db.execute(
                     "UPDATE images SET revision=?,uhd=?,hd=?,thumb=? WHERE id=?",
                     (uid(), *files, replace),
@@ -240,9 +241,9 @@ class Library:
     def queue_video(self, name, category, files, source, replace="", join=""):
         if replace:
             if "video" not in self.images.get(replace, {}):
-                raise ValueError("Reemplaza un vídeo por otro vídeo.")
+                raise ValueError("Replace a video with another video.")
             if self.images[replace]["video"]["pending"]:
-                raise ValueError("Este vídeo todavía se está preparando.")
+                raise ValueError("This video is still being prepared.")
             i = replace
         else:
             i = self.upload(name, category, files)
@@ -279,7 +280,7 @@ class Library:
     def cancel_video(self, i):
         row = self.db.execute("SELECT source FROM videos WHERE id=?", (i,)).fetchone()
         if not row or not row[0]:
-            raise ValueError("Este vídeo ya no se está preparando.")
+            raise ValueError("This video is no longer being prepared.")
         self.fail_video(i, "")
         if not self.images[i]["video"]["ready"]:
             self.edit(dict(action="delete_image", id=i))
@@ -287,7 +288,7 @@ class Library:
 
     def file(self, i, kind):
         if kind not in ("hd", "uhd", "thumb"):
-            raise ValueError("Resolución desconocida.")
+            raise ValueError("Unknown resolution.")
         if i in self.sent:
             files = self.sent[i].get("files")
             return files[("uhd", "hd", "thumb").index(kind)] if files else None
@@ -297,7 +298,7 @@ class Library:
     def edit(self, d):
         i = d["id"]
         if i not in self.images:
-            raise ValueError("No existe la imagen.")
+            raise ValueError("The image does not exist.")
         with self.db:
             if d["action"] == "delete_image":
                 if any(
@@ -305,9 +306,9 @@ class Library:
                     for p in self.config["lists"].values()
                     for x in p["items"]
                 ):
-                    raise ValueError("Quítalo de sus playlists antes de eliminarlo.")
+                    raise ValueError("Remove it from its playlists before deleting it.")
                 if self.images[i].get("video", {}).get("pending"):
-                    raise ValueError("Cancela la preparación antes de eliminarlo.")
+                    raise ValueError("Cancel the preparation before deleting it.")
                 self.db.execute("DELETE FROM videos WHERE id=?", (i,))
                 self.db.execute("DELETE FROM images WHERE id=?", (i,))
             else:
@@ -321,12 +322,12 @@ class Library:
         i = d.get("id") or uid()
         items = d["items"]
         if not 1 <= len(items) <= 500 or any(x["id"] not in self.images for x in items):
-            raise ValueError("Añade entre 1 y 500 elementos disponibles.")
+            raise ValueError("Add between 1 and 500 available items.")
         if any(
             not self.images[x["id"]].get("video", {"ready": True})["ready"]
             for x in items
         ):
-            raise ValueError("Espera a que el vídeo esté preparado.")
+            raise ValueError("Wait until the video is ready.")
         p = dict(
             id=i,
             name=label(d["name"]),

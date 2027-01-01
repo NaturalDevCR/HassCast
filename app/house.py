@@ -54,5 +54,5 @@ def private_host(value):
         addr in ipaddress.IPv4Network(net)
         for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
     ):
-        raise ValueError("Introduce una IPv4 de tu red privada.")
+        raise ValueError("Enter an IPv4 address of your private network.")
     return str(addr)

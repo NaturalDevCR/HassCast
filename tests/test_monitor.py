@@ -57,7 +57,7 @@ async def test_evidence(engine, aiohttp_client, tmp_path):
     assert "/show/" not in str(row)
     assert (await public.get("/history")).status == 404
     reopened = Library(tmp_path / "test.db")
-    assert reopened.history.last_error(A)["detail"] == "Televisor sin conexión"
+    assert reopened.history.last_error(A)["detail"] == "TV offline"
     assert reopened.history.query(A)["events"][0]["kind"] == "recovery"
     reopened.db.close()
 
@@ -136,10 +136,10 @@ def test_pagination_and_retention(monkeypatch):
     monkeypatch.setattr(monitor, "LIMIT", 55)
     lib = Library(":memory:")
     log = lib.history
-    log.record(1, A, "Prueba", "error", "Sin conexión")
+    log.record(1, A, "Prueba", "error", "Offline")
     assert log.last_error(A)
     for i in range(55):
-        log.record(i + 2, A, "Prueba", "session", "Inicio")
+        log.record(i + 2, A, "Prueba", "session", "Start")
     page = log.query(before="0")
     assert page["more"] and len(page["events"]) == 50
     assert len(log.query(before=page["events"][-1]["id"])["events"]) == 5

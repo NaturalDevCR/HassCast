@@ -42,7 +42,7 @@ STREAMS = {
 # Other apps and Supervisor live in this network. Only Home Assistant is a source.
 INTERNAL = ipaddress.IPv4Network("172.30.32.0/23")
 HOUSE = ipaddress.IPv4Address("172.30.32.1")
-UNREACHABLE = "No se pudo leer el contenido desde su dirección."
+UNREACHABLE = "The content could not be read from its address."
 
 
 def allowed(address):
@@ -64,13 +64,13 @@ def check(url):
     """Names are checked again when they resolve, after every redirection."""
     parts = urlsplit(url)
     if len(url) > 4000 or parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("Usa una dirección http o https.")
+        raise ValueError("Use an http or https address.")
     try:
         literal = str(ipaddress.ip_address(parts.hostname))
     except ValueError:
         return url
     if not allowed(literal):
-        raise ValueError("Esa dirección no está permitida.")
+        raise ValueError("That address is not allowed.")
     return url
 
 
@@ -85,7 +85,7 @@ class Guard(AbstractResolver):
             if allowed(row["host"])
         ]
         if not found:
-            raise OSError("Dirección no permitida")
+            raise OSError("Address not allowed")
         return found
 
     async def close(self):
@@ -107,7 +107,7 @@ def stream(url, mime=""):
 
 
 def title(d, name):
-    return label(d["title"]) if d.get("title") else name[:100] or "Contenido"
+    return label(d["title"]) if d.get("title") else name[:100] or "Content"
 
 
 class Dropped(Exception):
@@ -135,10 +135,10 @@ class Outside:
     def options(d):
         name = d.get("transition") or TRANSITION["type"]
         if name not in TRANSITIONS:
-            raise ValueError("Elige una transición de la lista.")
+            raise ValueError("Choose a transition from the list.")
         for key in ("loop", "sound"):
             if type(d.get(key, True)) is not bool:
-                raise ValueError("Usa true o false en loop y sound.")
+                raise ValueError("Use true or false for loop and sound.")
         return dict(
             loop=d.get("loop", False),
             sound=d.get("sound", True),
@@ -170,14 +170,14 @@ class Outside:
             return
         error = job.exception()
         if type(error) is not ValueError:
-            logging.getLogger(__name__).error("Error al preparar", exc_info=error)
+            logging.getLogger(__name__).error("Error while preparing", exc_info=error)
         for e in targets:
             self.engine.event(
                 e,
                 "error",
                 str(error)
                 if type(error) is ValueError
-                else "No se pudo preparar el contenido enviado.",
+                else "The sent content could not be prepared.",
             )
 
     async def work(self, d, targets, options, token):
@@ -202,7 +202,7 @@ class Outside:
         if "stream" in self.lib.asset(i) and any(
             self.tv.links[e].video is None for e in targets if e in self.tv.links
         ):
-            raise ValueError("Actualiza la app HassCast del televisor para ver vídeos.")
+            raise ValueError("Update the HassCast app on the TV to watch videos.")
 
     def clean(self):
         """Forget what no screen shows. Keep the latest conversions for next time."""
@@ -235,15 +235,15 @@ class Outside:
             i = d["item"]
             row = self.lib.images.get(i)
             if not row or not row.get("video", {"ready": True})["ready"]:
-                raise ValueError("Ese contenido no está disponible en la biblioteca.")
+                raise ValueError("That content is not available in the library.")
             return i
         if d.get("path"):
             path = self.studio.find(d["path"])
             if not path.is_file():
-                raise ValueError("Elige un archivo, no una carpeta.")
+                raise ValueError("Choose a file, not a folder.")
             facts = path.stat()
             if facts.st_size > LIMIT:
-                raise ValueError("El archivo supera el máximo de 4 GB.")
+                raise ValueError("The file is larger than 4 GB.")
             name = path.stem
             mark = f"{path}:{facts.st_mtime_ns}:{facts.st_size}"
             key = hashlib.sha256(mark.encode()).hexdigest()[:32]
@@ -300,12 +300,12 @@ class Outside:
                         url = urljoin(url, r.headers["Location"])
                         continue
                     if r.status != 200:
-                        raise ValueError(f"{UNREACHABLE} Respondió {r.status}.")
+                        raise ValueError(f"{UNREACHABLE} It answered {r.status}.")
                     kind = stream(url, r.content_type)
                     if kind:
                         return url, kind, None
                     if r.content_type.startswith(("multipart/", "text/html")):
-                        raise ValueError("Esa dirección no contiene un archivo.")
+                        raise ValueError("That address does not contain a file.")
                     path = self.folder / self.identity(url, r)
                     if path.exists():
                         path.touch()
@@ -313,7 +313,7 @@ class Outside:
                     await self.copy(r, part, waiting)
                     part.rename(path)
                     return url, None, path
-            raise ValueError("La dirección redirige demasiadas veces.")
+            raise ValueError("The address redirects too many times.")
         except (ClientError, TimeoutError, OSError, KeyError):
             # The details could contain keys of the address.
             raise ValueError(UNREACHABLE) from None
@@ -337,7 +337,7 @@ class Outside:
             async for data in r.content.iter_chunked(1024 * 1024):
                 size += len(data)
                 if size > LIMIT:
-                    raise ValueError("El archivo supera el máximo de 4 GB.")
+                    raise ValueError("The file is larger than 4 GB.")
                 if waiting and not waiting():
                     raise Dropped
                 self.studio.need(len(data))
@@ -365,7 +365,7 @@ class Outside:
         target.touch()
         made = await probe(target)
         if made["duration"] < 0.5:
-            raise ValueError("El vídeo dura menos de medio segundo.")
+            raise ValueError("The video is shorter than half a second.")
         return target, made["duration"]
 
     # Library
@@ -374,21 +374,21 @@ class Outside:
         """Keep the content in the library. Return its identifier."""
         join = d.get("playlist") or ""
         if join and join not in self.lib.config["lists"]:
-            raise ValueError("Playlist desconocida.")
+            raise ValueError("Unknown playlist.")
         category = d.get("category") or ""
         name = label(d["name"]) if d.get("name") else ""
         if d.get("path"):
             return await self.studio.import_local(d["path"], category, name, join)
         url, kind, path = await self.fetch(check(d["url"]))
         if kind:
-            raise ValueError("Una emisión no se puede guardar en la biblioteca.")
+            raise ValueError("A stream cannot be saved in the library.")
         # The copy moves to the folder of uploads, which deletes it once converted.
         part = self.studio.parts / uid()
         path.rename(part)
         try:
             name = name or unquote(PurePosixPath(urlsplit(url).path).stem)[:100]
             return await self.studio.ingest(
-                part, name or "Contenido", category, join=join
+                part, name or "Content", category, join=join
             )
         except BaseException:
             part.unlink(missing_ok=True)

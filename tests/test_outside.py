@@ -180,7 +180,7 @@ async def test_stream_opens_in_the_television(sender):
     old, _, _ = await pair(sender, None)
     url = "http://192.168.1.9/cam/index.m3u8?token=abc"
     body = await sender.send([old], 400, url=url)
-    assert "Actualiza" in body["error"]
+    assert "Update" in body["error"]
     await sender.send([screen], url=url, title="Entrada", sound=False)
     show = await expect(ws, "show")
     assert show["image"]["path"] == ""
@@ -208,15 +208,15 @@ async def test_stream_opens_in_the_television(sender):
 async def test_errors_leave_the_screen_alone(sender):
     e = sender.engine
     for d, text in (
-        (dict(url=f"{LOCAL}/page"), "no contiene"),
-        (dict(url=f"{LOCAL}/jump"), "no está permitida"),
+        (dict(url=f"{LOCAL}/page"), "does not contain"),
+        (dict(url=f"{LOCAL}/jump"), "not allowed"),
         (dict(url=f"{LOCAL}/files/missing.mp4"), "404"),
-        (dict(url="http://127.0.0.1/x.m3u8"), "no está permitida"),
-        (dict(path="../media.db"), "No existe"),
-        (dict(path="clips"), "carpeta"),
-        (dict(item="nope"), "no está disponible"),
-        (dict(url=f"{LOCAL}/files/foto.jpg", duration=1), "duración"),
-        (dict(url=f"{LOCAL}/files/foto.jpg", transition="spin"), "transición"),
+        (dict(url="http://127.0.0.1/x.m3u8"), "not allowed"),
+        (dict(path="../media.db"), "does not exist"),
+        (dict(path="clips"), "folder"),
+        (dict(item="nope"), "not available"),
+        (dict(url=f"{LOCAL}/files/foto.jpg", duration=1), "duration"),
+        (dict(url=f"{LOCAL}/files/foto.jpg", transition="spin"), "transition"),
         (dict(url=f"{LOCAL}/files/foto.jpg", loop="yes"), "loop"),
     ):
         body = await sender.send([A], 400, **d)

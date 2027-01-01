@@ -326,7 +326,7 @@ async def test_local_control_only_affects_its_own_screen(house):
         await ws.send_json({"type": "command", "command": bad})
         assert (await expect(ws, "error"))["code"] == "rejected"
     await ws.send_json({"type": "command", "command": "play", "playlist": "nope"})
-    assert (await expect(ws, "error"))["message"] == "Selecciona una playlist."
+    assert (await expect(ws, "error"))["message"] == "Select a playlist."
 
 
 async def test_panel_sets_each_permission_on_its_own(house):

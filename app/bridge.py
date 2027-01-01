@@ -6,6 +6,7 @@ import secrets
 
 from aiohttp import ClientError, web
 from house import television
+from words import translate
 
 PORT = 8100
 ACTIONS = {
@@ -39,7 +40,7 @@ async def announce(player, key):
             return
         except (KeyError, ClientError, TimeoutError, ValueError):
             logging.getLogger(__name__).warning(
-                "Descubrimiento de HassCast pendiente. Se reintentará."
+                "HassCast discovery is pending. It will be retried."
             )
             await asyncio.sleep(30)
 
@@ -101,9 +102,10 @@ def integration(engine, mutex, key, outside=None):
         try:
             return await handler(request)
         except ValueError as err:
-            return web.json_response({"error": str(err)}, status=400)
+            message = translate(str(err), request.headers.get("Accept-Language"))
+            return web.json_response({"error": message}, status=400)
         except (TypeError, KeyError, AttributeError):
-            return web.json_response({"error": "Solicitud no válida."}, status=400)
+            return web.json_response({"error": "Invalid request."}, status=400)
 
     async def get_state(request):
         return web.json_response(summary(engine))
@@ -120,7 +122,7 @@ def integration(engine, mutex, key, outside=None):
             elif d["command"] in ACTIONS and isinstance(d["targets"], list):
                 await engine.control(d)
             else:
-                raise ValueError("Acción desconocida.")
+                raise ValueError("Unknown action.")
             return await get_state(request)
 
     async def store(request):

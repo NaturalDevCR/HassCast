@@ -329,9 +329,9 @@ class Engine:
         offline = ("unavailable", "unknown")
         self.observed[e] = self.clock()
         if s["state"] in offline and prior not in offline:
-            self.event(e, "error", "Televisor sin conexión")
+            self.event(e, "error", "TV offline")
         elif prior in offline and s["state"] not in offline:
-            self.event(e, "recovery", "Televisor disponible")
+            self.event(e, "recovery", "TV available")
         ticket = self.tickets.get(s["content"])
         if (
             ticket
@@ -439,7 +439,7 @@ class Engine:
         delay = min(60, 5 * 2 ** min(n - 1, 4))
         self.failures[e] = n
         self.retry[e] = self.monotonic() + delay
-        self.errors[e] = f"{message} Nuevo intento en {delay} s."
+        self.errors[e] = f"{message} Next attempt in {delay} s."
         self.event(e, "error", self.errors[e])
 
     def expire(self, e):
@@ -472,9 +472,9 @@ class Engine:
 
     def set_automatic(self, enabled):
         if type(enabled) is not bool:
-            raise ValueError("Estado no válido.")
+            raise ValueError("Invalid state.")
         if enabled and not self.zone:
-            raise ValueError("No se pudo verificar la zona horaria de Home Assistant.")
+            raise ValueError("The time zone of Home Assistant could not be verified.")
         self.lib.save(automatic=enabled)
 
     def assets(self):
@@ -492,11 +492,11 @@ class Engine:
         if not targets or any(
             e not in self.lib.config["screens"] or not television(e) for e in targets
         ):
-            raise ValueError("Selecciona una pantalla configurada.")
+            raise ValueError("Select a configured screen.")
         if not self.base:
-            raise ValueError("Configura la IP local de Home Assistant.")
+            raise ValueError("Set the local IP address of Home Assistant.")
         if any(e not in self.devices for e in targets):
-            raise ValueError("Actualiza la lista de dispositivos.")
+            raise ValueError("Refresh the list of devices.")
         return targets
 
     async def present(self, targets, i, loop, duration, sound, transition):
@@ -508,7 +508,7 @@ class Engine:
             duration = duration or 60
         playlist = dict(
             id=None,
-            name="Contenido enviado",
+            name="Sent content",
             sent=True,
             live=None,
             shuffle=False,
@@ -541,9 +541,9 @@ class Engine:
                 "shuffle": False,
                 "duration": duration,
                 "live": live_event,
-                "name": f"Fin de año · {live_event['year']}"
+                "name": f"New Year · {live_event['year']}"
                 if live_event
-                else "Contenido temporal",
+                else "Temporary content",
                 "items": [
                     {
                         "id": image,
@@ -576,9 +576,7 @@ class Engine:
             self.lib.save(countdown_schedule=None)
             if not plan["started"]:
                 for screen in plan["targets"]:
-                    self.event(
-                        screen, "session", "Inicio omitido al pasar la medianoche"
-                    )
+                    self.event(screen, "session", "Start skipped after midnight")
             return
         if not plan["started"]:
             self.lib.save(countdown_schedule={**plan, "started": True})
@@ -590,7 +588,7 @@ class Engine:
         duration = event["midnight"] + CELEBRATION - wall
         self.begin_temporary(e, now, duration, self.moment(now, duration, event))
         self.sessions[e].playlist["scheduled"] = True
-        self.event(e, "session", "Inicio programado de fin de año")
+        self.event(e, "session", "Scheduled New Year start")
 
     async def control(self, d):
         targets = list(dict.fromkeys(d["targets"]))
@@ -603,16 +601,16 @@ class Engine:
             for e in targets:
                 self.preparing.pop(e, None)
         if not targets or any(e not in screens for e in targets):
-            raise ValueError("Selecciona una pantalla configurada.")
+            raise ValueError("Select a configured screen.")
         if any(not television(e) for e in targets):
             raise ValueError(
-                "Esa pantalla usaba Google Cast. Instala HassCast en el televisor y "
-                "añádelo como Google TV."
+                "That screen used Google Cast. Install HassCast on the TV and "
+                "add it as Google TV."
             )
         if action == "select":
             pid = d["playlist"]
             if pid not in lists:
-                raise ValueError("Playlist desconocida.")
+                raise ValueError("Unknown playlist.")
             for e in targets:
                 screens[e] = {**screens[e], "playlist": pid}
             self.lib.save(screens=screens)
@@ -628,21 +626,21 @@ class Engine:
             return
         if action in ("play", "image", "countdown"):
             if not self.base:
-                raise ValueError("Configura la IP local de Home Assistant.")
+                raise ValueError("Set the local IP address of Home Assistant.")
             if any(e not in self.devices for e in targets):
-                raise ValueError("Actualiza la lista de dispositivos.")
+                raise ValueError("Refresh the list of devices.")
         live_event = None
         if action == "countdown":
             live_event = self.countdown_event()
             duration = live_event["midnight"] + CELEBRATION - self.clock()
             if duration <= 0:
-                raise ValueError("La celebración ya terminó.")
+                raise ValueError("The celebration is over.")
         elif action == "return":
             if any(
                 e not in self.sessions or not self.sessions[e].playlist.get("live")
                 for e in targets
             ):
-                raise ValueError("Selecciona pantallas con una cuenta atrás activa.")
+                raise ValueError("Select screens with an active countdown.")
         elif action == "image":
             duration = d["duration"]
             if (
@@ -653,39 +651,37 @@ class Engine:
                 or type(duration) is not int
                 or not 5 <= duration <= 86400
             ):
-                raise ValueError(
-                    "Elige un elemento disponible y entre 5 y 86400 segundos."
-                )
+                raise ValueError("Choose an available item and 5 to 86400 seconds.")
         elif action == "play":
             for e in targets:
                 pid = d.get("playlist") or screens[e]["playlist"]
                 if pid not in lists:
-                    raise ValueError("Selecciona una playlist.")
+                    raise ValueError("Select a playlist.")
                 screens[e] = {**screens[e], "playlist": pid}
             self.lib.save(screens=screens)
         elif action == "auto":
             if not cfg["automatic"] or not self.zone:
-                raise ValueError("Activa la programación con una zona horaria válida.")
+                raise ValueError("Turn scheduling on with a valid time zone.")
             self.hold(targets, False)
         elif action != "stop" and (
             action not in ("pause", "resume", "next", "previous", "restart", "sync")
             or any(e not in self.sessions for e in targets)
         ):
-            raise ValueError("Inicia la reproducción en las pantallas seleccionadas.")
+            raise ValueError("Start playback on the selected screens.")
         if action in ("pause", "resume", "next", "previous", "restart", "sync") and any(
             self.sessions[e].playlist.get("live") for e in targets
         ):
-            raise ValueError("Finaliza la cuenta atrás antes de usar este control.")
+            raise ValueError("End the countdown before using this control.")
         if action == "sync":
             if any(e in self.temporary for e in targets):
-                raise ValueError("No se puede sincronizar contenido temporal.")
+                raise ValueError("Temporary content cannot be synchronized.")
             leader = self.sessions[targets[0]]
             if len(targets) < 2 or any(
                 self.sessions[e].playlist["id"] != leader.playlist["id"]
                 for e in targets
             ):
                 raise ValueError(
-                    "Selecciona dos o más pantallas con la misma playlist activa."
+                    "Select two or more screens with the same active playlist."
                 )
         # A single pass gives back only the schedule that it suspended itself.
         held = {
@@ -757,19 +753,19 @@ class Engine:
     async def finish(self, e):
         """Stop only a session attributable to this screen. Retry a lost connection."""
         if self.sessions.get(e):
-            self.event(e, "session", "Fin de presentación")
+            self.event(e, "session", "End of presentation")
         self.sessions.pop(e, None)
         if self.urls(e) or e in self.leases:
             state = await self.refresh(e)
             if state["state"] in ("unavailable", "unknown"):
-                self.defer(e, "Parada pendiente por desconexión.")
+                self.defer(e, "Stop pending because the TV is offline.")
                 return
             if state["content"] in self.known_urls(e, state):
                 try:
                     await self.player.stop(e)
                     self.checked.pop(e, None)
                 except (TimeoutError, ClientError, ValueError):
-                    self.defer(e, "No se confirmó la parada.")
+                    self.defer(e, "The stop was not confirmed.")
                     return
         self.expire(e)
 
@@ -785,7 +781,7 @@ class Engine:
                 and ticket.trouble
                 and self.monotonic() - ticket.trouble > PATIENCE
             ):
-                self.event(e, "error", "El contenido enviado dejó de responder.")
+                self.event(e, "error", "The sent content stopped responding.")
                 end = 0
             elif session and session.paused is not None:
                 return
@@ -793,7 +789,7 @@ class Engine:
                 live = session and session.playlist.get("live")
                 if not live or self.clock() < live["midnight"] + CELEBRATION:
                     return
-            self.event(e, "session", "Fin del contenido temporal")
+            self.event(e, "session", "End of temporary content")
             self.temporary.pop(e)
             self.clear_retry(e)
             if previous and not previous.window:
@@ -842,7 +838,7 @@ class Engine:
             self.event(
                 e,
                 "session",
-                "Inicio de horario · " + self.lib.config["rules"][window.rule]["name"],
+                "Schedule started · " + self.lib.config["rules"][window.rule]["name"],
             )
             self.clear_retry(e)
 
@@ -908,7 +904,7 @@ class Engine:
             ):
                 return
             if not self.base or e not in self.devices:
-                self.defer(e, "Sin dirección local o dispositivo disponible.")
+                self.defer(e, "No local address or device available.")
                 return
             state = await self.refresh(e)
             if self.sessions.get(e) is not session:
@@ -919,7 +915,7 @@ class Engine:
                 return
             now = self.monotonic()
             if state["state"] in ("unavailable", "unknown"):
-                self.defer(e, "Sin conexión.")
+                self.defer(e, "No connection.")
                 self.last.pop(e, None)
                 return
             # Re-read the timeline after the round trip, even after a long outage.
@@ -927,7 +923,7 @@ class Engine:
                 if now < previous.created + 10:
                     return
                 if not self.failures.get(e):
-                    self.defer(e, "Sesión interrumpida.")
+                    self.defer(e, "Session interrupted.")
                     return
             elif not changed(now):
                 stale = state["content"] != self.last.get(e)
@@ -949,9 +945,9 @@ class Engine:
                 if not self.failures.get(e):
                     self.defer(
                         e,
-                        "Vídeo sin solicitudes recientes."
+                        "No recent requests for the video."
                         if event
-                        else "Contenido sin confirmar. Revisa la red.",
+                        else "Content not confirmed. Check the network.",
                     )
                     return
             pos, item, _ = session.current(now)
@@ -964,7 +960,7 @@ class Engine:
                         self.background(config),
                     )
                 except (ValueError, OSError):
-                    self.defer(e, "No se pudo iniciar el vídeo de fin de año.")
+                    self.defer(e, "The New Year video could not start.")
                     return
                 now = self.monotonic()
                 if self.sessions.get(e) is not session or now >= self.temporary[e][0]:
@@ -1005,11 +1001,11 @@ class Engine:
             ticket.event = self.event(
                 e,
                 "playback",
-                f"Emisión de fin de año · {self.live.profile[1]}p · {self.live.profile[2]} fps"
+                f"New Year stream · {self.live.profile[1]}p · {self.live.profile[2]} fps"
                 if event
-                else "Envío de vídeo"
+                else "Video sent"
                 if ticket.slot
-                else "Envío de imagen",
+                else "Image sent",
                 item,
             )
             try:
@@ -1018,10 +1014,10 @@ class Engine:
                 # Check delivery soon enough to observe short slides.
                 self.checked[e] = self.monotonic() - 3
                 if e in self.failures:
-                    self.event(e, "recovery", "Envío recuperado", item)
+                    self.event(e, "recovery", "Delivery recovered", item)
                 self.clear_retry(e)
             except (ClientError, TimeoutError, ValueError):
-                self.defer(e, "El televisor no recibió el envío.")
+                self.defer(e, "The TV did not receive the content.")
 
     async def run(self):
         tasks = {}
@@ -1039,9 +1035,9 @@ class Engine:
                             tasks.pop(e).result()
                         except Exception:
                             logging.getLogger(__name__).exception(
-                                "Error al actualizar una pantalla"
+                                "Error while updating a screen"
                             )
-                            self.defer(e, "Error de reproducción.")
+                            self.defer(e, "Playback error.")
                 for e in filter(television, self.lib.config["screens"]):
                     if e not in tasks:
                         tasks[e] = asyncio.create_task(self.tick(e))

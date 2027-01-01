@@ -9,6 +9,7 @@ from pathlib import Path
 import bridge
 import countdown
 import outside
+import words
 from aiohttp import ClientSession, ClientTimeout, web
 from house import HomeAssistant, private_host, television
 from library import Library, label, render
@@ -38,7 +39,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
             msg = (
                 str(exc)
                 if type(exc) is ValueError and not isinstance(exc, json.JSONDecodeError)
-                else "Datos no válidos."
+                else "Invalid data."
             )
             return web.json_response({"error": msg}, status=400)
         response.headers["Cache-Control"] = "no-store"
@@ -48,6 +49,11 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
     async def static(request):
         filename = request.match_info.get("file", "index.html")
         return web.FileResponse(STATIC / filename)
+
+    async def spanish(request):
+        return web.Response(
+            text=f"const ES = {words.CATALOG};", content_type="text/javascript"
+        )
 
     async def state(request):
         return web.json_response(engine.snapshot())
@@ -77,7 +83,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 else countdown.target(config, engine.zone, engine.clock())
             )
             if previews.locked():
-                raise ValueError("Hay tres vistas previas abiertas.")
+                raise ValueError("Three previews are already open.")
             async with previews:
                 scene = await asyncio.to_thread(
                     countdown.Scene, config, event, engine.background(config)
@@ -120,7 +126,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     {
                         "error": str(exc)
                         if type(exc) is ValueError
-                        else "No se pudo abrir la vista previa."
+                        else "The preview could not open."
                     }
                 )
         finally:
@@ -164,7 +170,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
             async with mutex:
                 protect(q.get("replace"))
                 lib.upload(
-                    q.get("name", "Imagen"),
+                    q.get("name", "Image"),
                     q.get("category", ""),
                     files,
                     q.get("replace"),
@@ -177,7 +183,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
             and engine.current_event()
             and replace == lib.config["countdown"]["background"]
         ):
-            raise ValueError("El fondo está en uso.")
+            raise ValueError("The background is in use.")
 
     async def start(request):
         d = await request.json()
@@ -233,12 +239,12 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
             elif action in ("schedule_countdown", "cancel_countdown"):
                 old = cfg["countdown_schedule"]
                 if i != (old["id"] if old else None):
-                    raise ValueError("La programación cambió. Actualiza el panel.")
+                    raise ValueError("The schedule changed. Reload the panel.")
                 if old and old["started"]:
-                    raise ValueError("La emisión ya empezó. Usa Finalizar.")
+                    raise ValueError("The show already started. Use Finish.")
                 if action == "schedule_countdown":
                     if engine.current_event():
-                        raise ValueError("Ya hay una cuenta atrás en curso.")
+                        raise ValueError("A countdown is already running.")
                     plan = countdown.schedule(d, cfg, engine.zone, engine.clock())
                 else:
                     plan = None
@@ -246,13 +252,13 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
             elif action == "save_countdown":
                 config = countdown.settings(d, lib.images)
                 if engine.current_event() and config != cfg["countdown"]:
-                    raise ValueError("Finaliza la cuenta atrás antes de cambiarla.")
+                    raise ValueError("End the countdown before changing it.")
                 if (
                     cfg["countdown_schedule"]
                     and config["zone"] != cfg["countdown"]["zone"]
                 ):
                     raise ValueError(
-                        "Cancela el inicio programado antes de cambiar la zona horaria."
+                        "Cancel the scheduled start before changing the time zone."
                     )
                 countdown.target(config, engine.zone, engine.clock())
                 lib.save(countdown=config)
@@ -270,10 +276,10 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 lib.save(rules=rules)
             elif action == "settings":
                 if engine.sessions:
-                    raise ValueError("Detén la reproducción antes de cambiar la red.")
+                    raise ValueError("Stop playback before changing the network.")
                 port = int(d["port"])
                 if not 1 <= port <= 65535:
-                    raise ValueError("Puerto no válido.")
+                    raise ValueError("Invalid port.")
                 lib.save(host=private_host(d["host"]), port=port)
             elif action in ("edit_image", "delete_image"):
                 if (
@@ -282,14 +288,14 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     and i == cfg["countdown"]["background"]
                 ):
                     raise ValueError(
-                        "Cambia el fondo de fin de año antes de eliminar esta imagen."
+                        "Change the New Year background before deleting this image."
                     )
                 if action == "delete_image" and any(
                     e in engine.sessions
                     and engine.sessions[e].playlist["items"][0]["id"] == i
                     for e in engine.temporary
                 ):
-                    raise ValueError("Se está mostrando temporalmente.")
+                    raise ValueError("It is being shown temporarily.")
                 lib.edit(d)
                 if studio:
                     studio.sweep()
@@ -297,17 +303,17 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 await studio.cancel(i)
             elif action == "playlist":
                 if i and i not in lists:
-                    raise ValueError("Esta playlist ya no existe.")
+                    raise ValueError("This playlist no longer exists.")
                 engine.edited(lib.playlist(d))
             elif action == "delete_playlist":
                 if any(r["playlist"] == i for r in cfg["rules"].values()):
                     raise ValueError(
-                        "Retira la playlist de los horarios antes de eliminarla."
+                        "Remove the playlist from the schedules before deleting it."
                     )
                 if any(t.playlist["id"] == i for t in engine.sessions.values()) or any(
                     t and t.playlist["id"] == i for _, t in engine.temporary.values()
                 ):
-                    raise ValueError("Detén esta playlist antes de eliminarla.")
+                    raise ValueError("Stop this playlist before deleting it.")
                 del lists[i]
                 screens = {
                     e: ({**s, "playlist": ""} if s["playlist"] == i else s)
@@ -316,21 +322,19 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 lib.save(screens=screens, lists=lists)
             elif action == "assign":
                 if not d["screens"]:
-                    raise ValueError("Selecciona al menos un televisor.")
+                    raise ValueError("Select at least one TV.")
                 for i, row in d["screens"].items():
                     if i not in screens or not television(i):
                         raise ValueError(
-                            "Instala HassCast en el televisor y añádelo como Google TV."
+                            "Install HassCast on the TV and add it as Google TV."
                         )
                     if row["playlist"] and row["playlist"] not in lists:
-                        raise ValueError("Playlist no válida.")
+                        raise ValueError("Invalid playlist.")
                     if (
                         i in engine.sessions
                         and screens[i]["playlist"] != row["playlist"]
                     ):
-                        raise ValueError(
-                            "Detén la reproducción o usa Cambiar playlist."
-                        )
+                        raise ValueError("Stop playback or use Change playlist.")
                     screens[i] = {
                         "name": label(row["name"]),
                         "playlist": row["playlist"],
@@ -343,7 +347,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 name = label(d["name"])
                 old = d.get("replace")
                 if old and (old not in screens or television(old)):
-                    raise ValueError("Esa pantalla Google Cast ya no existe.")
+                    raise ValueError("That Google Cast screen no longer exists.")
                 i = tv.approve(d["code"])
                 row = screens.get(old, {})
                 new = {
@@ -385,7 +389,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 if i not in lib.televisions or any(
                     type(v) is not bool for v in access.values()
                 ):
-                    raise ValueError("Selecciona un Google TV emparejado.")
+                    raise ValueError("Select a paired Google TV.")
                 screens[i] = {**screens[i], **access}
                 lib.save(screens=screens)
             elif action == "remove":
@@ -394,16 +398,14 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     and i in cfg["countdown_schedule"]["targets"]
                 ):
                     raise ValueError(
-                        "Retira la pantalla del inicio de fin de año antes de quitarla."
+                        "Remove the screen from the New Year start before deleting it."
                     )
                 if any(i in r["targets"] for r in cfg["rules"].values()):
                     raise ValueError(
-                        "Retira la pantalla de los horarios antes de quitarla."
+                        "Remove the screen from the schedules before deleting it."
                     )
                 if i in engine.sessions or i in engine.leases or i in engine.retry:
-                    raise ValueError(
-                        "Detén la reproducción antes de quitar la pantalla."
-                    )
+                    raise ValueError("Stop playback before removing the screen.")
                 del screens[i]
                 lib.save(screens=screens, holds=[e for e in cfg["holds"] if e != i])
                 engine.expire(i)
@@ -412,13 +414,14 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
             elif action == "control":
                 await engine.control(d)
             else:
-                raise ValueError("Acción no válida.")
+                raise ValueError("Invalid action.")
         return await state(request)
 
     app = web.Application(middlewares=[guard], client_max_size=MAX + 1)
     app.add_routes(
         [
             web.get("/", static),
+            web.get("/es.js", spanish),
             web.get("/{file:app[.]js|style[.]css|icons[.]svg}", static),
             web.get("/state", state),
             web.get("/history", history),
@@ -523,7 +526,7 @@ async def main():
             await runner.setup()
             await web.TCPSite(runner, "0.0.0.0", port).start()
             runners.append(runner)
-        print("HassCast listo. Panel Ingress y servidor multimedia activos.")
+        print("HassCast is ready. The panel and the media server are running.")
         await engine.discover()
         try:
             async with asyncio.TaskGroup() as tasks:

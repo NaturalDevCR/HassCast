@@ -4,21 +4,21 @@ import sqlite3
 
 LIMIT = 20000
 ACTIONS = {
-    "play": "Iniciar presentación",
-    "image": "Mostrar contenido temporal",
-    "media": "Mostrar contenido enviado",
-    "pause": "Pausar",
-    "stop": "Detener",
-    "next": "Elemento siguiente",
-    "previous": "Elemento anterior",
-    "sync": "Sincronizar",
-    "resume": "Reanudar",
-    "restart": "Reiniciar presentación",
-    "auto": "Volver al horario",
-    "countdown": "Iniciar cuenta atrás",
-    "return": "Finalizar cuenta atrás",
-    "suspend": "Suspender horario",
-    "select": "Asignar playlist",
+    "play": "Start presentation",
+    "image": "Show temporary content",
+    "media": "Show sent content",
+    "pause": "Pause",
+    "stop": "Stop",
+    "next": "Next item",
+    "previous": "Previous item",
+    "sync": "Synchronize",
+    "resume": "Resume",
+    "restart": "Restart presentation",
+    "auto": "Return to schedule",
+    "countdown": "Start countdown",
+    "return": "End countdown",
+    "suspend": "Suspend schedule",
+    "select": "Assign playlist",
 }
 
 

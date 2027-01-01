@@ -105,9 +105,9 @@ async def test_playlist_waits_for_the_video(cinema):
     i = await cinema.video("web.webm")
     d = dict(action="playlist", name="x", duration=10, items=[{"id": i}])
     r = await cinema.command(**d)
-    assert r.status == 400 and "preparado" in (await r.json())["error"]
+    assert r.status == 400 and "ready" in (await r.json())["error"]
     r = await cinema.command(action="delete_image", id=i)
-    assert r.status == 400 and "Cancela" in (await r.json())["error"]
+    assert r.status == 400 and "Cancel" in (await r.json())["error"]
     assert (await cinema.command(action="cancel_video", id=i)).status == 200
     assert i not in cinema.engine.lib.images
 
@@ -205,7 +205,7 @@ async def test_video_trouble_is_recorded_once(cinema):
     await until(lambda: e.lib.history.last_error(screen))
     await asyncio.sleep(0.05)
     rows = e.lib.history.query(screen, "error")["events"]
-    assert len(rows) == 1 and "no pudo reproducir" in rows[0]["detail"]
+    assert len(rows) == 1 and "could not play" in rows[0]["detail"]
     assert e.snapshot()["status"][screen]["confirmed"]
 
 

@@ -45,7 +45,7 @@ class Link:
     def report(self, data):
         state, content = data["state"], data["content"]
         if state not in STATES or not isinstance(content, str) or len(content) > 500:
-            raise ValueError("Estado no válido.")
+            raise ValueError("Invalid state.")
         self.state, self.content = state, content
         self.problem = data.get("problem") is True
 
@@ -57,7 +57,7 @@ class Link:
             or len(decoders) > 20
             or any(type(v) is not int for v in decoders.values())
         ):
-            raise ValueError("Capacidades no válidas.")
+            raise ValueError("Invalid capabilities.")
         self.video = decoders
 
     async def send(self, **message):
@@ -65,7 +65,7 @@ class Link:
             async with asyncio.timeout(5):
                 await self.ws.send_json(message)
         except (ConnectionError, RuntimeError) as exc:
-            raise ValueError("Televisor sin conexión.") from exc
+            raise ValueError("The TV is offline.") from exc
 
 
 class TvHub:
@@ -101,14 +101,14 @@ class TvHub:
     def approve(self, code):
         self.prune()
         if len(self.mistakes) >= MISTAKES:
-            raise ValueError("Demasiados códigos incorrectos. Espera un minuto.")
+            raise ValueError("Too many wrong codes. Wait a minute.")
         for r in self.requests.values():
             if r.code == code and not r.screen:
                 r.screen = "tv:" + uid()
                 self.lib.pair(r.screen, secrets.token_urlsafe(32), r.model)
                 return r.screen
         self.mistakes.append(self.monotonic())
-        raise ValueError("Código incorrecto o caducado. Revisa el televisor.")
+        raise ValueError("Wrong or expired code. Check the TV.")
 
     async def revoke(self, screen):
         self.lib.unpair(screen)
@@ -163,7 +163,7 @@ class TvHub:
 
     def link(self, screen):
         if screen not in self.links:
-            raise ValueError("Televisor sin conexión.")
+            raise ValueError("The TV is offline.")
         return self.links[screen]
 
     def picture(self, screen, image):
@@ -252,7 +252,7 @@ class TvHub:
             return
         session = self.engine.sessions.get(screen)
         if not session:
-            raise ValueError("La presentación ya terminó.")
+            raise ValueError("The presentation already ended.")
         now = self.engine.monotonic()
         pos = session.current(now)[0]
         upcoming = session.upcoming(now)
@@ -340,7 +340,7 @@ class TvHub:
                 self.engine.event(
                     screen,
                     "error",
-                    "El televisor no pudo reproducir el vídeo.",
+                    "The TV could not play the video.",
                     ticket.image,
                 )
         await self.engine.refresh(screen)
@@ -354,11 +354,11 @@ class TvHub:
                 await link.send(
                     type="error",
                     code="disabled",
-                    message="Esta acción está desactivada para este televisor.",
+                    message="This action is turned off for this TV.",
                 )
                 return
             if not isinstance(action, str) or action not in COMMANDS:
-                raise ValueError("Acción no válida.")
+                raise ValueError("Invalid action.")
             # The identity comes from the connection, never from the message.
             order = {"command": action, "targets": [screen]}
             if choosing:
@@ -370,7 +370,7 @@ class TvHub:
             await link.send(
                 type="error",
                 code="rejected",
-                message=str(exc) if type(exc) is ValueError else "Solicitud no válida.",
+                message=str(exc) if type(exc) is ValueError else "Invalid request.",
             )
 
     def authenticate(self, data, nonce):
@@ -412,9 +412,9 @@ class TvHub:
                 await link.send(
                     type="error",
                     code=failure,
-                    message="Actualiza HassCast para conectar este televisor."
+                    message="Update HassCast to connect this TV."
                     if failure == "version"
-                    else "Vuelve a emparejar este televisor.",
+                    else "Pair this TV again.",
                 )
                 return ws
             await self.serve(data["screen"], link)
