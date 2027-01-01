@@ -91,3 +91,22 @@ end_countdown:
     entity:
       integration: hasscast
       domain: media_player
+
+import_media:
+  fields:
+    media:
+      required: true
+      selector:
+        media:
+          accept:
+            - image/*
+            - video/*
+    name:
+      selector:
+        text:
+    category:
+      selector:
+        text:
+    playlist:
+      selector:
+        text:

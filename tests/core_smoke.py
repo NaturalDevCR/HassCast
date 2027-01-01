@@ -1,26 +1,37 @@
 """Offline end-to-end test using real Home Assistant Core and the app HTTP API."""
 
 import asyncio
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+# Packages of the app that the image of Home Assistant does not have.
+sys.modules["pillow_heif"] = SimpleNamespace(register_heif_opener=lambda: None)
+sys.modules["imageio_ffmpeg"] = SimpleNamespace(get_ffmpeg_exe=lambda: "ffmpeg")
 
 from aiohttp import ThreadedResolver, web
 from bridge import integration
 from homeassistant import bootstrap, core, loader
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.helpers import device_registry, service
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry, entity_registry, service
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
-from library import Library
+from library import FORMATS, Library
+from media import Studio
+from outside import Outside
 from playback import Engine
+from tv import TvHub
+
+A, B = "tv:a", "tv:b"
+FORMATS.remove("HEIF")
 
 
-class Cast:
+class Player:
     def __init__(self):
         self.calls = []
-        self.states = {
-            e: {"name": e, "state": "off", "app": None, "content": ""}
-            for e in ("media_player.a", "media_player.b")
-        }
+        self.states = {e: {"name": e, "state": "idle", "content": ""} for e in (A, B)}
 
     async def timezone(self):
         return "America/Costa_Rica"
@@ -36,11 +47,11 @@ class Cast:
 
     async def show(self, e, url):
         self.calls.append("show")
-        self.states[e].update(state="playing", app="CC1AD845", content=url)
+        self.states[e].update(state="playing", content=url)
 
     async def stop(self, e):
         self.calls.append("stop")
-        self.states[e].update(state="off", app=None, content="")
+        self.states[e].update(state="idle", content="")
 
 
 class OfflineResolver(ThreadedResolver):
@@ -68,12 +79,24 @@ async def main():
         hass,
     )
     await hass.async_start()
-    lib = Library(":memory:")
-    cast = Cast()
+    Path("/media/clips").mkdir(parents=True)
+    clip = "/media/clips/abc123.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=10:d=2"]
+        + ["-c:v", "libx264", "-pix_fmt", "yuv420p", clip],
+        check=True,
+    )
+    Path("/tmp/data").mkdir()
+    lib = Library("/tmp/data/hasscast.db")
+    cast = Player()
     engine = Engine(lib, cast)
     await engine.discover()
     key = "test" * 10
-    runner = web.AppRunner(integration(engine, asyncio.Lock(), key))
+    mutex = asyncio.Lock()
+    studio = Studio(lib, mutex, done=engine.renew, joined=engine.edited)
+    outside = Outside(engine, TvHub(lib, cast), studio, mutex, None)
+    queue = asyncio.create_task(studio.run())
+    runner = web.AppRunner(integration(engine, mutex, key, outside))
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", 8100).start()
     try:
@@ -176,7 +199,7 @@ async def main():
                 await send("countdown")
                 assert all(hass.states.get(e).attributes["countdown"] for e in players)
                 assert (
-                    hass.states.get("sensor.hasscast_lobby_sincronizacion").state
+                    hass.states.get("sensor.hasscast_lobby_synchronization").state
                     == "live"
                 )
                 await send("end_countdown")
@@ -188,17 +211,92 @@ async def main():
             await hass.services.async_call(
                 "switch",
                 "turn_on",
-                {"entity_id": "switch.hasscast_programacion"},
+                {"entity_id": "switch.hasscast_schedule"},
                 blocking=True,
             )
             assert lib.config["automatic"]
             await send("resume_schedule")
             assert not lib.config["holds"]
             descriptions = await service.async_get_all_descriptions(hass)
-            assert "hasscast" in descriptions and len(descriptions["hasscast"]) == 13
-            attributes = hass.states.get("media_player.hasscast_lobby").attributes
-            assert attributes["cast_entity"] == "media_player.b"
-            # A Google TV screen gets the same entities, without a Cast entity.
+            assert "hasscast" in descriptions and len(descriptions["hasscast"]) == 14
+            lobby = "media_player.hasscast_lobby"
+
+            async def media(target, media_id, kind="video", **extra):
+                await hass.services.async_call(
+                    "media_player",
+                    "play_media",
+                    {
+                        "entity_id": target,
+                        "media": {
+                            "media_content_id": media_id,
+                            "media_content_type": kind,
+                        },
+                        "extra": extra,
+                    },
+                    blocking=True,
+                )
+
+            # What Cinema Studio returns: a file of Home Assistant, by its source.
+            uri = "media-source://media_source/local/clips/abc123.mp4"
+            lib.save(automatic=False)
+            await send("play_playlist", playlist="Bienvenida")
+            shows = cast.calls.count("show")
+            await media(players, uri, loop=True, sound=False, title="Clip")
+            assert cast.calls.count("show") == shows + 2
+            assert engine.sessions[A].epoch == engine.sessions[B].epoch
+            for e in players:
+                state = hass.states.get(e)
+                assert state.state == "playing", state
+                assert state.attributes["media_content_id"] == uri
+                assert state.attributes["media_title"] == "Clip"
+                assert state.attributes["media_duration"] == 2
+                assert state.attributes["media_position"] == 0
+            await send("next")
+            assert not engine.temporary
+            image = next(iter(lib.images))
+            await media(lobby, f"hasscast/item/{image}", duration=10)
+            assert engine.sessions[B].current(engine.monotonic())[1] == image
+            await media(lobby, f"hasscast/playlist/{pid}")
+            assert engine.sessions[B].playlist["id"] == pid
+            for bad in ("ftp://x/y", "media-source://media_source/local/no.mp4"):
+                try:
+                    await media(lobby, bad)
+                except HomeAssistantError as exc:
+                    print("REJECTED", exc)
+                else:
+                    raise AssertionError(bad)
+            player = hass.data["entity_components"]["media_player"].get_entity(lobby)
+            top = await player.async_browse_media()
+            print("BROWSE", [c.title for c in top.children])
+            assert [c.title for c in top.children][:2] == ["Playlists", "HassCast"]
+            for child in top.children[:2]:
+                await player.async_browse_media(
+                    child.media_content_type, child.media_content_id
+                )
+            found = await player.async_browse_media(
+                "", "media-source://media_source/local/clips"
+            )
+            assert [c.title for c in found.children] == ["abc123.mp4"]
+            result = await hass.services.async_call(
+                "hasscast",
+                "import_media",
+                {
+                    "media": {"media_content_id": uri, "media_content_type": "video"},
+                    "name": "Guardado",
+                    "playlist": "Bienvenida",
+                },
+                blocking=True,
+                return_response=True,
+            )
+            assert not result["ready"]
+            async with asyncio.timeout(60):
+                while lib.next_video():
+                    await asyncio.sleep(0.05)
+            saved = lib.config["lists"][pid]["items"][-1]
+            assert saved["id"] == result["id"]
+            assert lib.images[saved["id"]]["name"] == "Guardado"
+            assert Path(clip).exists()
+            # A new Google TV screen gets the same entities.
             lib.save(
                 screens={
                     **lib.config["screens"],
@@ -210,6 +308,19 @@ async def main():
             assert len(ids()) == 26
             attributes = hass.states.get("media_player.hasscast_entrada").attributes
             assert "cast_entity" not in attributes
+            # A television that replaces a Cast screen keeps its entities.
+            registry = entity_registry.async_get(hass)
+            before = registry.async_get(lobby)
+            screens = dict(lib.config["screens"])
+            row = screens.pop(B)
+            lib.save(screens={**screens, "tv:new": {**row, "replaces": B}})
+            cast.states["tv:new"] = dict(cast.states[B])
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            after = registry.async_get(lobby)
+            assert after.unique_id == f"{entry.entry_id}:tv:new:player"
+            assert after.device_id == before.device_id
+            assert hass.states.get(lobby).state != "unavailable"
             device = device_registry.async_get(hass).async_get_device_by_identifier(
                 ("hasscast", f"{entry.entry_id}:tv:1"), entry.entry_id
             )
@@ -221,6 +332,8 @@ async def main():
             assert await hass.config_entries.async_unload(entry.entry_id)
             print("HASSCAST CORE SMOKE OK")
     finally:
+        queue.cancel()
+        await outside.close()
         await runner.cleanup()
         await hass.async_stop()
         lib.db.close()

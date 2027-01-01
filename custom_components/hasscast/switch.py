@@ -5,9 +5,7 @@ from .entity import HassCastEntity, add_screens
 
 class Schedule(HassCastEntity, SwitchEntity):
     def __init__(self, coordinator, screen=None):
-        super().__init__(
-            coordinator, screen, "schedule", "Programación", "mdi:calendar-clock"
-        )
+        super().__init__(coordinator, screen, "schedule", "mdi:calendar-clock")
 
     @property
     def is_on(self):

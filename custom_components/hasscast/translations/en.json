@@ -67,6 +67,28 @@
     "end_countdown": {
       "name": "End countdown",
       "description": "Return to the previous presentation or current schedule."
+    },
+    "import_media": {
+      "name": "Save media to the library",
+      "description": "Keep a copy of an image or video in HassCast. Videos are prepared in the background.",
+      "fields": {
+        "media": {
+          "name": "Media",
+          "description": "A media source or an http address."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name in the library. The file name by default."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Category in the library."
+        },
+        "playlist": {
+          "name": "Playlist",
+          "description": "Name or ID of a playlist that receives the content when it is ready."
+        }
+      }
     }
   },
   "config": {
@@ -85,6 +107,43 @@
     },
     "error": {
       "cannot_connect": "Start or update the HassCast app in Supervisor, then retry."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connection": {
+        "name": "Connected"
+      }
+    },
+    "sensor": {
+      "screens": {
+        "name": "Screens"
+      },
+      "lists": {
+        "name": "Playlists"
+      },
+      "images": {
+        "name": "Images and videos"
+      },
+      "image": {
+        "name": "Now showing"
+      },
+      "sync": {
+        "name": "Synchronization"
+      },
+      "last_error": {
+        "name": "Last error"
+      }
+    },
+    "select": {
+      "playlist": {
+        "name": "Playlist"
+      }
+    },
+    "switch": {
+      "schedule": {
+        "name": "Schedule"
+      }
     }
   }
 }

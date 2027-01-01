@@ -7,8 +7,8 @@ from .entity import HassCastEntity, add_screens
 
 
 class Count(HassCastEntity, SensorEntity):
-    def __init__(self, coordinator, key, label, icon):
-        super().__init__(coordinator, None, key, label, icon)
+    def __init__(self, coordinator, key, icon):
+        super().__init__(coordinator, None, key, icon)
         self.key = key
 
     @property
@@ -18,13 +18,13 @@ class Count(HassCastEntity, SensorEntity):
 
 class Image(HassCastEntity, SensorEntity):
     def __init__(self, coordinator, screen):
-        super().__init__(
-            coordinator, screen, "image", "Imagen actual", "mdi:image-outline"
-        )
+        super().__init__(coordinator, screen, "image", "mdi:image-outline")
 
     @property
     def native_value(self):
-        return self.data["images"].get(self.status.get("image"))
+        return self.status.get("title") or self.data["images"].get(
+            self.status.get("image")
+        )
 
     @property
     def extra_state_attributes(self):
@@ -38,7 +38,7 @@ class Sync(HassCastEntity, SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator, screen):
-        super().__init__(coordinator, screen, "sync", "Sincronización", "mdi:sync")
+        super().__init__(coordinator, screen, "sync", "mdi:sync")
 
     @property
     def native_value(self):
@@ -56,17 +56,11 @@ class LastError(HassCastEntity, SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator, screen):
-        super().__init__(
-            coordinator,
-            screen,
-            "last_error",
-            "Último error",
-            "mdi:alert-circle-outline",
-        )
+        super().__init__(coordinator, screen, "last_error", "mdi:alert-circle-outline")
 
     @property
     def native_value(self):
-        return (self.status.get("last_error") or {}).get("detail", "Sin errores")
+        return (self.status.get("last_error") or {}).get("detail", "OK")
 
     @property
     def extra_state_attributes(self):
@@ -85,9 +79,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         [
             Count(entry.runtime_data, *row)
             for row in [
-                ("screens", "Pantallas", "mdi:monitor"),
-                ("lists", "Playlists", "mdi:playlist-play"),
-                ("images", "Imágenes", "mdi:image-multiple"),
+                ("screens", "mdi:monitor"),
+                ("lists", "mdi:playlist-play"),
+                ("images", "mdi:image-multiple"),
             ]
         ]
     )

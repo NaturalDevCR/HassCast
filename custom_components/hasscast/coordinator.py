@@ -1,6 +1,7 @@
 """HassCast state and authenticated commands. Credentials stay in memory."""
 
 import asyncio
+import json
 import logging
 import re
 from datetime import timedelta
@@ -28,7 +29,7 @@ class Client:
         try:
             rows = await get_supervisor_client(self.hass).discovery.list()
         except (KeyError, SupervisorError, ClientError, TimeoutError) as exc:
-            raise UpdateFailed("No se pudo consultar Supervisor.") from exc
+            raise UpdateFailed("Supervisor did not answer.") from exc
         for row in rows:
             if row.service != DOMAIN or (self.slug and self.slug != row.addon):
                 continue
@@ -45,40 +46,47 @@ class Client:
             self.host = host
             self.token = token
             return
-        raise UpdateFailed("Inicia la app HassCast 0.3.0 o posterior en Supervisor.")
+        raise UpdateFailed("Start the HassCast app in Supervisor.")
 
-    async def request(self, body=None):
-        async with self.lock:
-            for attempt in range(2):
+    async def request(self, body=None, path=None, timeout=32):
+        path = path or ("state" if body is None else "control")
+        # Preparing media may take long. Other requests go on meanwhile.
+        for attempt in range(2):
+            async with self.lock:
                 if not self.host:
                     await self.discover()
-                try:
-                    path = "state" if body is None else "control"
-                    async with async_get_clientsession(self.hass).request(
-                        "GET" if body is None else "POST",
-                        f"http://{self.host}:8100/{path}",
-                        json=body,
-                        headers={"Authorization": f"Bearer {self.token}"},
-                        timeout=ClientTimeout(total=32 if body else 6),
-                        allow_redirects=False,
-                    ) as response:
-                        if response.status == 401 and not attempt:
-                            # Only retry a rejected credential, never a timed-out command.
-                            self.host = None
-                            continue
-                        if response.status == 400:
-                            raise ServiceValidationError(
-                                (await response.json())["error"]
-                            )
-                        response.raise_for_status()
-                        data = await response.json()
-                        if not isinstance(data, dict) or data.get("api") != 1:
-                            raise UpdateFailed("Versión de HassCast incompatible.")
+                host, token = self.host, self.token
+            try:
+                async with async_get_clientsession(self.hass).request(
+                    "GET" if body is None else "POST",
+                    f"http://{host}:8100/{path}",
+                    json=body,
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Accept-Language": self.hass.config.language,
+                    },
+                    timeout=ClientTimeout(total=timeout if body else 6),
+                    allow_redirects=False,
+                ) as response:
+                    if response.status == 401 and not attempt:
+                        # Only retry a rejected credential, never a timed-out command.
+                        self.host = None
+                        continue
+                    if response.status == 400:
+                        raise ServiceValidationError((await response.json())["error"])
+                    response.raise_for_status()
+                    data = await response.json()
+                    if path == "library":
                         return data
-                except (ClientError, TimeoutError, ValueError) as exc:
-                    self.host = None
-                    raise UpdateFailed("La app HassCast no responde.") from exc
-        raise UpdateFailed("No se pudo autenticar con HassCast.")
+                    if not isinstance(data, dict) or data.get("api") != 1:
+                        raise UpdateFailed(
+                            "This version of HassCast is not compatible."
+                        )
+                    return data
+            except (ClientError, TimeoutError, ValueError) as exc:
+                self.host = None
+                raise UpdateFailed("The HassCast app does not answer.") from exc
+        raise UpdateFailed("HassCast rejected the connection.")
 
 
 class Coordinator(DataUpdateCoordinator):
@@ -92,9 +100,26 @@ class Coordinator(DataUpdateCoordinator):
             always_update=False,
         )
         self.client = Client(hass, entry.data["slug"])
+        self.batches = {}
 
     async def _async_update_data(self):
         return await self.client.request()
+
+    async def together(self, action, screen, **options):
+        """Home Assistant asks one entity at a time. Start all the screens at once."""
+        key = json.dumps([action, options], sort_keys=True, default=str)
+        if key not in self.batches:
+            targets = []
+
+            async def send():
+                await asyncio.sleep(0.15)
+                del self.batches[key]
+                await self.command(action, sorted(targets), **options)
+
+            self.batches[key] = targets, self.hass.async_create_task(send())
+        targets, task = self.batches[key]
+        targets.append(screen)
+        await asyncio.shield(task)
 
     async def command(self, action, targets, **options):
         try:
@@ -117,6 +142,6 @@ class Coordinator(DataUpdateCoordinator):
         matches = [i for i, n in catalog.items() if n == name]
         if len(matches) != 1:
             raise ServiceValidationError(
-                "Nombre desconocido o repetido. Usa el ID de HassCast."
+                "Unknown or repeated name. Use the HassCast ID."
             )
         return matches[0]

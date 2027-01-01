@@ -5,9 +5,7 @@ from .entity import HassCastEntity, add_screens
 
 class Playlist(HassCastEntity, SelectEntity):
     def __init__(self, coordinator, screen):
-        super().__init__(
-            coordinator, screen, "playlist", "Playlist", "mdi:playlist-play"
-        )
+        super().__init__(coordinator, screen, "playlist", "mdi:playlist-play")
 
     @property
     def choices(self):

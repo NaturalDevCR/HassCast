@@ -133,7 +133,7 @@ class Reel(context: Context, cache: Cache, address: () -> Pair<String, String>) 
             if (error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED until 3000 || video.live) {
                 // The network may come back. Keep the last frame meanwhile.
                 failures++
-                if (failures > 3) trouble(true)
+                if (failures > 1) trouble(true)
                 delay(1500L * failures.coerceAtMost(6))
             } else {
                 source++

@@ -10,9 +10,7 @@ class Connection(HassCastEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
     def __init__(self, coordinator, screen=None):
-        super().__init__(
-            coordinator, screen, "connection", "Conectado" if screen else "Conexión"
-        )
+        super().__init__(coordinator, screen, "connection")
 
     @property
     def available(self):
