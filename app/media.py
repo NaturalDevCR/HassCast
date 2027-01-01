@@ -391,7 +391,7 @@ class Studio:
                     if quiet > 300:
                         raise ValueError("El vídeo no avanza al convertirlo.") from None
                 # The midnight countdown needs the processor.
-                if stopped != self.busy():
+                if stopped != bool(self.busy()):
                     stopped = not stopped
                     process.send_signal(signal.SIGSTOP if stopped else signal.SIGCONT)
                 if line is None:

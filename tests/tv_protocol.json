@@ -4,15 +4,26 @@
     "welcome": {"type": "welcome", "session": "s", "name": "Sala", "time": 1798761600.5},
     "show": {
       "type": "show",
-      "content": "http://192.168.1.2:8786/cast/x.jpg",
-      "image": {"id": "a", "revision": "r1", "path": "/tv/image/a/hd?v=r1"},
+      "content": "http://192.168.1.2:8786/show/x.jpg",
+      "image": {
+        "id": "a",
+        "revision": "r1",
+        "path": "/tv/image/a/hd?v=r1",
+        "video": {
+          "sources": ["/tv/video/a/original?v=r1", "/tv/video/a/compatible?v=r1"],
+          "position": 3.5,
+          "duration": 12.04,
+          "loop": true,
+          "sound": false
+        }
+      },
       "next": {"id": "b", "revision": "r2", "path": "/tv/image/b/hd?v=r2"},
       "transition": {"type": "slide", "duration": 800}
     },
     "countdown": {
       "type": "countdown",
-      "content": "http://192.168.1.2:8786/cast/x/index.m3u8",
-      "path": "/cast/x/index.m3u8"
+      "content": "http://192.168.1.2:8786/show/x/index.m3u8",
+      "path": "/show/x/index.m3u8"
     },
     "stop": {"type": "stop"},
     "status": {
@@ -33,8 +44,8 @@
     "error": {"type": "error", "code": "rejected", "message": "Selecciona una playlist."}
   },
   "client": {
-    "auth": {"type": "auth", "api": 1, "screen": "tv:x", "proof": "hex", "state": "idle", "content": ""},
-    "state": {"type": "state", "state": "playing", "content": "http://192.168.1.2:8786/cast/x.jpg"},
+    "auth": {"type": "auth", "api": 1, "screen": "tv:x", "proof": "hex", "state": "idle", "content": "", "video": {"h264": 2160, "hevc10": 2160}},
+    "state": {"type": "state", "state": "playing", "content": "http://192.168.1.2:8786/show/x.jpg", "problem": true},
     "command": {"type": "command", "command": "play", "playlist": "p"}
   }
 }

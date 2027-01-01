@@ -35,6 +35,9 @@ class Link:
     since: float
     state: str = "idle"
     content: str = ""
+    problem: bool = False
+    # Tallest picture that the television decodes, by codec. None before 1.1.0.
+    video: dict | None = None
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     status: dict | None = None
 
@@ -43,6 +46,18 @@ class Link:
         if state not in STATES or not isinstance(content, str) or len(content) > 500:
             raise ValueError("Estado no válido.")
         self.state, self.content = state, content
+        self.problem = data.get("problem") is True
+
+    def describe(self, decoders):
+        if decoders is None:
+            return
+        if (
+            not isinstance(decoders, dict)
+            or len(decoders) > 20
+            or any(type(v) is not int for v in decoders.values())
+        ):
+            raise ValueError("Capacidades no válidas.")
+        self.video = decoders
 
     async def send(self, **message):
         try:
@@ -133,8 +148,10 @@ class TvHub:
             name=self.lib.config["screens"].get(screen, {}).get("name", "Google TV"),
             state="unavailable",
             content="",
+            video=True,
         )
         if link:
+            row["video"] = link.video is not None
             # Only HassCast draws in this app, so unknown content is a leftover.
             shown = link.state != "error" and self.known(screen, link.content)
             row.update(
@@ -149,11 +166,44 @@ class TvHub:
         return self.links[screen]
 
     def picture(self, screen, image):
-        if not image:
-            return None
         rev = self.lib.images[image]["rev"]
         quality = self.lib.config["screens"][screen]["quality"]
         return dict(id=image, revision=rev, path=f"/tv/image/{image}/{quality}?v={rev}")
+
+    def sources(self, screen, image):
+        """Versions in order of preference. The television tries them in turn."""
+        variants = self.lib.videos.get(image, {}).get("variants", {})
+        best = variants.get("original")
+        names = [n for n in ("compatible", "original") if n in variants][:1]
+        decoders = self.links[screen].video or {}
+        if (
+            best
+            and "original" not in names
+            and self.lib.config["screens"][screen]["quality"] == "uhd"
+            and decoders.get(best["codec"], 0) >= best["height"]
+        ):
+            names.insert(0, "original")
+        rev = self.lib.images[image]["rev"]
+        return [f"/tv/video/{image}/{n}?v={rev}" for n in names]
+
+    def element(self, screen, session, pos, elapsed=0):
+        """A picture, with its video when it has one. Version 1.0.0 shows the picture."""
+        item = session.item(pos)
+        row = self.picture(screen, item["id"])
+        sources = self.sources(screen, item["id"])
+        if sources:
+            duration = session.clips[item["id"]]
+            loop = session.loops(pos)
+            # Orders take an instant to travel. Do not skip the beginning for that.
+            at = 0 if elapsed < 1 else elapsed
+            row["video"] = dict(
+                sources=sources,
+                position=round(at % duration if loop else min(at, duration), 2),
+                duration=duration,
+                loop=loop,
+                sound=item.get("sound", False),
+            )
+        return row
 
     async def show(self, screen, url):
         link = self.link(screen)
@@ -162,15 +212,17 @@ class TvHub:
             await link.send(type="countdown", content=url, path=urlsplit(url).path)
             return
         session = self.engine.sessions.get(screen)
-        upcoming = session.upcoming(self.engine.monotonic()) if session else None
+        if not session:
+            raise ValueError("La presentación ya terminó.")
+        now = self.engine.monotonic()
+        pos, _, left = session.current(now)
+        upcoming = session.upcoming(now)
         await link.send(
             type="show",
             content=url,
-            image=self.picture(screen, ticket.image),
-            next=self.picture(screen, upcoming),
-            transition=session.playlist.get("transition", TRANSITION)
-            if session
-            else TRANSITION,
+            image=self.element(screen, session, pos, session.lengths[pos] - left),
+            next=None if upcoming is None else self.element(screen, session, upcoming),
+            transition=session.playlist.get("transition", TRANSITION),
         )
 
     async def stop(self, screen):
@@ -228,7 +280,7 @@ class TvHub:
                     and not self.known(screen, link.content)
                 ):
                     await self.stop(screen)
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(0.2)
 
     async def reported(self, screen, link):
         ticket = self.engine.tickets.get(link.content)
@@ -240,6 +292,14 @@ class TvHub:
         ):
             # It may come from the television's own cache.
             self.engine.fetched(ticket)
+            if link.problem and not ticket.problem:
+                ticket.problem = True
+                self.engine.event(
+                    screen,
+                    "error",
+                    "El televisor no pudo reproducir el vídeo.",
+                    ticket.image,
+                )
         await self.engine.refresh(screen)
 
     async def command(self, screen, link, data):
@@ -302,6 +362,7 @@ class TvHub:
                 failure = self.authenticate(data, nonce)
                 if not failure:
                     link.report(data)
+                    link.describe(data.get("video"))
             except (TimeoutError, TypeError, KeyError, AttributeError, ValueError):
                 failure = "auth"
             if failure:
@@ -385,7 +446,8 @@ class TvHub:
             }
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
-    async def image(self, request):
+    def viewer(self, request):
+        """The television behind a session key, only for what it is showing."""
         token = request.headers.get("X-HassCast-Session", "").encode()
         screen = next(
             (
@@ -396,7 +458,7 @@ class TvHub:
             None,
         )
         session = self.engine.sessions.get(screen)
-        i, quality = request.match_info["id"], request.match_info["quality"]
+        i = request.match_info["id"]
         if (
             not session
             or session.playlist.get("live")
@@ -404,8 +466,26 @@ class TvHub:
             or self.lib.images.get(i, {}).get("rev") != request.query.get("v")
         ):
             raise web.HTTPNotFound()
+        return i
+
+    async def video(self, request):
+        i = self.viewer(request)
+        variants = self.lib.videos.get(i, {}).get("variants", {})
+        if request.match_info["variant"] not in variants:
+            raise web.HTTPNotFound()
+        file = variants[request.match_info["variant"]]["file"]
+        return web.FileResponse(
+            self.lib.folder / file,
+            headers={
+                "Cache-Control": "private, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    async def image(self, request):
+        i = self.viewer(request)
         return web.Response(
-            body=self.lib.file(i, quality),
+            body=self.lib.file(i, request.match_info["quality"]),
             content_type="image/jpeg",
             headers={
                 "Cache-Control": "private, max-age=86400",
@@ -434,4 +514,5 @@ class TvHub:
             web.get("/tv/pair/{id}", self.poll),
             web.get("/tv/ws", self.socket),
             web.get("/tv/image/{id}/{quality:hd|uhd}", self.image),
+            web.get("/tv/video/{id}/{variant:original|compatible}", self.video),
         ]

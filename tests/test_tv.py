@@ -39,7 +39,9 @@ class House:
         assert got["status"] == "approved"
         return got["screen"], got["secret"]
 
-    async def connect(self, screen, secret, state="idle", content="", api=1):
+    async def connect(
+        self, screen, secret, state="idle", content="", api=1, video=None
+    ):
         ws = await self.lan.ws_connect("/tv/ws")
         nonce = (await ws.receive_json())["nonce"]
         proof = hmac.new(
@@ -53,6 +55,7 @@ class House:
                 proof=proof,
                 state=state,
                 content=content,
+                video=video,
             )
         )
         return ws

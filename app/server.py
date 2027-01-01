@@ -11,7 +11,8 @@ import countdown
 from aiohttp import ClientSession, ClientTimeout, web
 from house import HomeAssistant, private_host, television
 from library import Library, label, render
-from playback import Engine, Timeline
+from media import Studio
+from playback import Engine
 from schedule import validate
 from tv import TvHub
 
@@ -19,7 +20,7 @@ STATIC = Path(__file__).parent / "static"
 MAX = 20 * 1024 * 1024
 
 
-def management(engine, trusted="172.30.32.2", mutex=None, tv=None):
+def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
     lib = engine.lib
     mutex = mutex or asyncio.Lock()
     processing = asyncio.Semaphore(1)
@@ -160,18 +161,62 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None):
             files = await asyncio.to_thread(render, data)
             q = request.query
             async with mutex:
-                if (
-                    engine.current_event()
-                    and q.get("replace")
-                    and q["replace"] == lib.config["countdown"]["background"]
-                ):
-                    raise ValueError("El fondo está en uso.")
+                protect(q.get("replace"))
                 lib.upload(
                     q.get("name", "Imagen"),
                     q.get("category", ""),
                     files,
                     q.get("replace"),
                 )
+        return await state(request)
+
+    def protect(replace):
+        if (
+            replace
+            and engine.current_event()
+            and replace == lib.config["countdown"]["background"]
+        ):
+            raise ValueError("El fondo está en uso.")
+
+    async def start(request):
+        d = await request.json()
+        label(d["name"])
+        protect(d.get("replace"))
+        return web.json_response(studio.start(d))
+
+    async def piece(request):
+        offset = int(request.query["offset"])
+        await studio.piece(request.match_info["id"], offset, await request.read())
+        return web.json_response({})
+
+    async def finish(request):
+        async with processing:
+            await studio.finish(request.match_info["id"])
+        return await state(request)
+
+    async def drop(request):
+        studio.drop(request.match_info["id"])
+        return web.json_response({})
+
+    async def local(request):
+        return web.json_response(
+            await asyncio.to_thread(studio.browse, request.query.get("path", ""))
+        )
+
+    async def storage(request):
+        return web.json_response(await asyncio.to_thread(studio.usage))
+
+    async def video(request):
+        variants = lib.videos.get(request.match_info["id"], {}).get("variants")
+        if not variants:
+            raise web.HTTPNotFound()
+        row = variants.get("compatible") or variants["original"]
+        return web.FileResponse(lib.folder / row["file"])
+
+    async def import_local(request):
+        d = await request.json()
+        async with processing:
+            await studio.import_local(d["path"], d.get("category", ""))
         return await state(request)
 
     async def command(request):
@@ -243,24 +288,16 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None):
                     and engine.sessions[e].playlist["items"][0]["id"] == i
                     for e in engine.temporary
                 ):
-                    raise ValueError("Esta imagen se está mostrando temporalmente.")
+                    raise ValueError("Se está mostrando temporalmente.")
                 lib.edit(d)
+                if studio:
+                    studio.sweep()
+            elif action == "cancel_video":
+                await studio.cancel(i)
             elif action == "playlist":
                 if i and i not in lists:
                     raise ValueError("Esta playlist ya no existe.")
-                pid = lib.playlist(d)
-                start = time.monotonic()
-                order = []
-                for e, t in list(engine.sessions.items()):
-                    if t.playlist["id"] == pid and not t.window:
-                        new = Timeline(
-                            cfg["lists"][pid],
-                            start,
-                            order,
-                            start if t.paused is not None else None,
-                        )
-                        engine.sessions[e] = new
-                        order = new.order
+                engine.edited(lib.playlist(d))
             elif action == "delete_playlist":
                 if any(r["playlist"] == i for r in cfg["rules"].values()):
                     raise ValueError(
@@ -390,6 +427,14 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None):
             web.get("/image/{id}/{kind}", image),
             web.post("/upload", upload),
             web.post("/command", command),
+            web.get("/video/{id}", video),
+            web.get("/local", local),
+            web.post("/local", import_local),
+            web.get("/storage", storage),
+            web.post("/media", start),
+            web.post("/media/{id}", piece),
+            web.post("/media/{id}/finish", finish),
+            web.post("/media/{id}/drop", drop),
         ]
     )
     return app
@@ -462,9 +507,10 @@ async def main():
         runners = []
         mutex = asyncio.Lock()
         tv.attach(engine, mutex)
+        studio = Studio(lib, mutex, engine.current_event, engine.renew)
         key = secrets.token_urlsafe(32)
         for app, port in [
-            (management(engine, mutex=mutex, tv=tv), 8099),
+            (management(engine, mutex=mutex, tv=tv, studio=studio), 8099),
             (receiver(engine, tv), 8786),
             (bridge.integration(engine, mutex, key), bridge.PORT),
         ]:
@@ -477,6 +523,7 @@ async def main():
         try:
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(engine.run())
+                tasks.create_task(studio.run())
                 tasks.create_task(bridge.announce(house, key))
                 while True:
                     await asyncio.sleep(180)

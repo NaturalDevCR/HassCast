@@ -8,6 +8,7 @@ import time
 from copy import copy
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import count
 from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError
@@ -15,6 +16,10 @@ from countdown import CELEBRATION, Live, target
 from house import Player, television
 from monitor import ACTIONS, synchronization
 from schedule import Window, resolve
+
+# A television holds the last frame meanwhile, so a late start never cuts the end.
+MARGIN = 0.5
+TURNS = count()
 
 
 @dataclass
@@ -25,39 +30,66 @@ class Timeline:
     paused: float | None = None
     window: Window | None = None
     adjusted: bool = False
+    # Real length of every video, by its identifier.
+    clips: dict = field(default_factory=dict)
+    # Whether this presentation suspended the schedule of its screen.
+    held: bool = False
+    # Changes when a video must start again at another point.
+    turn: int = field(default_factory=lambda: next(TURNS))
 
     @classmethod
-    def scheduled(cls, playlist, window, epoch):
+    def scheduled(cls, playlist, window, epoch, clips=None):
         order = list(range(len(playlist["items"])))
         if playlist["shuffle"]:
             random.Random(f"{window.playlist}/{window.start}").shuffle(order)
-        return cls(playlist, epoch, order, window=window)
+        return cls(playlist, epoch, order, window=window, clips=clips or {})
 
     def __post_init__(self):
         if not self.order:
             self.order = list(range(len(self.playlist["items"])))
             if self.playlist["shuffle"]:
                 random.shuffle(self.order)
-        self.lengths = [
-            self.playlist["items"][i]["duration"] or self.playlist["duration"]
-            for i in self.order
-        ]
+        self.repeat = self.playlist.get("repeat", True)
+        self.lengths = [self.length(pos) for pos in range(len(self.order))]
+
+    def item(self, pos):
+        return self.playlist["items"][self.order[pos]]
+
+    def loops(self, pos):
+        """Whether the television repeats this video without new orders."""
+        return bool(self.item(pos)["duration"]) or (
+            self.repeat and len(self.order) == 1
+        )
+
+    def length(self, pos):
+        item = self.item(pos)
+        if item["duration"] or item["id"] not in self.clips:
+            return item["duration"] or self.playlist["duration"]
+        return self.clips[item["id"]] + (0 if self.loops(pos) else MARGIN)
+
+    def elapsed(self, now):
+        return (self.paused if self.paused is not None else now) - self.epoch
+
+    def finished(self, now):
+        return not self.repeat and self.elapsed(now) >= sum(self.lengths)
 
     def current(self, now):
-        t = ((self.paused if self.paused is not None else now) - self.epoch) % sum(
-            self.lengths
-        )
+        t = self.elapsed(now)
+        total = sum(self.lengths)
+        t = t % total if self.repeat else max(0, t)
         for pos, length in enumerate(self.lengths):
             if t < length:
-                return pos, self.playlist["items"][self.order[pos]]["id"], length - t
+                return pos, self.item(pos)["id"], length - t
             t -= length
-        raise RuntimeError("Tiempo de reproducción inválido")
+        # The last element stays after a single pass.
+        return pos, self.item(pos)["id"], 0
 
     def upcoming(self, now):
-        """The next picture, or None when the same one stays on screen."""
-        pos = (self.current(now)[0] + 1) % len(self.order)
-        item = self.playlist["items"][self.order[pos]]["id"]
-        return item if len(self.order) > 1 else None
+        """The next position, or None when the same element stays on screen."""
+        pos = self.current(now)[0] + 1
+        if len(self.order) == 1 or (pos == len(self.order) and not self.repeat):
+            return None
+        return pos % len(self.order)
 
     def move(self, action, now):
         self.adjusted = True
@@ -71,7 +103,12 @@ class Timeline:
         else:
             pos = self.current(now)[0]
             delta = {"next": 1, "previous": -1, "restart": 0}[action]
-            pos = (pos + delta) % len(self.order) if delta else 0
+            pos = pos + delta if delta else 0
+            if self.repeat:
+                pos %= len(self.order)
+            self.turn = next(TURNS)
+            # After the last element, a single pass ends.
+            pos = max(0, pos)
             self.epoch = now - sum(self.lengths[:pos])
             if self.paused is not None:
                 self.paused = now
@@ -91,6 +128,8 @@ class Ticket:
     live: bool = False
     max_gap: float = 0
     requests: int = 0
+    slot: tuple | None = None
+    problem: bool = False
 
     @property
     def expires(self):
@@ -125,6 +164,45 @@ class Engine:
         self.observed = {}
         self.history = lib.history
         self.live = Live()
+
+    def clips(self, playlist):
+        found = {}
+        for x in playlist["items"]:
+            video = self.lib.images.get(x["id"], {}).get("video")
+            if video and video.get("duration"):
+                found[x["id"]] = video["duration"]
+        return found
+
+    def timeline(self, playlist, now, *args, **options):
+        return Timeline(playlist, now, *args, clips=self.clips(playlist), **options)
+
+    def edited(self, pid):
+        """Restart the manual presentations of a changed playlist together."""
+        start = self.monotonic()
+        order = []
+        for e, t in list(self.sessions.items()):
+            if t.playlist["id"] == pid and not t.window:
+                self.sessions[e] = self.timeline(
+                    self.lib.config["lists"][pid],
+                    start,
+                    order,
+                    start if t.paused is not None else None,
+                    held=t.held,
+                )
+                order = self.sessions[e].order
+
+    def renew(self, i):
+        """A replaced video may have another length."""
+        lists = self.lib.config["lists"]
+        changed = {
+            pid: dict(p)
+            for pid, p in lists.items()
+            if any(x["id"] == i for x in p["items"])
+        }
+        if changed:
+            self.lib.save(lists={**lists, **changed})
+            for pid in changed:
+                self.edited(pid)
 
     def current_event(self):
         return next(
@@ -313,7 +391,7 @@ class Engine:
             status=status,
             base=self.base,
             devices={
-                e: dict(name=d["name"], state=d["state"])
+                e: dict(name=d["name"], state=d["state"], video=d.get("video", True))
                 for e, d in self.devices.items()
             },
             timezone=self.zone.key if self.zone else "",
@@ -381,7 +459,7 @@ class Engine:
                 "live": live_event,
                 "name": f"Fin de año · {live_event['year']}"
                 if live_event
-                else "Imagen temporal",
+                else "Contenido temporal",
                 "items": [
                     {
                         "id": image,
@@ -482,11 +560,14 @@ class Engine:
             duration = d["duration"]
             if (
                 d["image"] not in self.lib.images
+                or not self.lib.images[d["image"]].get("video", {"ready": True})[
+                    "ready"
+                ]
                 or type(duration) is not int
                 or not 5 <= duration <= 86400
             ):
                 raise ValueError(
-                    "Elige una imagen existente y entre 5 y 86400 segundos."
+                    "Elige un elemento disponible y entre 5 y 86400 segundos."
                 )
         elif action == "play":
             for e in targets:
@@ -510,7 +591,7 @@ class Engine:
             raise ValueError("Finaliza la cuenta atrás antes de usar este control.")
         if action == "sync":
             if any(e in self.temporary for e in targets):
-                raise ValueError("No se pueden sincronizar imágenes temporales.")
+                raise ValueError("No se puede sincronizar contenido temporal.")
             leader = self.sessions[targets[0]]
             if len(targets) < 2 or any(
                 self.sessions[e].playlist["id"] != leader.playlist["id"]
@@ -519,6 +600,16 @@ class Engine:
                 raise ValueError(
                     "Selecciona dos o más pantallas con la misma playlist activa."
                 )
+        # A single pass gives back only the schedule that it suspended itself.
+        held = {
+            e
+            for e in targets
+            if action == "play"
+            and cfg["automatic"]
+            and (
+                e not in cfg["holds"] or (e in self.sessions and self.sessions[e].held)
+            )
+        }
         if action in ("play", "stop") and cfg["automatic"]:
             self.hold(targets, True)
         now = self.monotonic()
@@ -541,7 +632,9 @@ class Engine:
                 )
             elif action == "play":
                 pid = screens[e]["playlist"]
-                session = Timeline(lists[pid], now, orders.get(pid, []))
+                session = self.timeline(
+                    lists[pid], now, orders.get(pid, []), held=e in held
+                )
                 orders[pid] = session.order
                 self.sessions[e] = session
                 self.last.pop(e, None)
@@ -549,6 +642,8 @@ class Engine:
                 other = copy(leader)
                 other.window = self.sessions[e].window
                 other.adjusted = True
+                other.held = self.sessions[e].held
+                other.turn = next(TURNS)
                 self.sessions[e] = other
             elif action not in ("stop", "auto"):
                 self.sessions[e].move(action, now)
@@ -602,12 +697,21 @@ class Engine:
                     self.sessions[e] = (
                         previous
                         if previous.playlist is latest
-                        else Timeline(latest, self.monotonic())
+                        else self.timeline(latest, self.monotonic(), held=previous.held)
                     )
                     return
             follow = True
-        window = self.planned(e)
         session = self.sessions.get(e)
+        if (
+            session
+            and not session.window
+            and e not in self.temporary
+            and session.finished(self.monotonic())
+        ):
+            if session.held:
+                self.hold([e], False)
+            follow = True
+        window = self.planned(e)
         if session and not session.window and not follow:
             return
         if not window:
@@ -627,7 +731,9 @@ class Engine:
             or session.playlist is not playlist
             or (not session.adjusted and abs(session.epoch - epoch) > 1)
         ):
-            self.sessions[e] = Timeline.scheduled(playlist, window, epoch)
+            self.sessions[e] = Timeline.scheduled(
+                playlist, window, epoch, self.clips(playlist)
+            )
             self.event(
                 e,
                 "session",
@@ -664,6 +770,11 @@ class Engine:
 
             event = session.playlist.get("live")
 
+            def slot(pos):
+                # The same video twice in a row must play twice.
+                clip = session.item(pos)["id"] in session.clips
+                return (session.turn, pos) if clip else None
+
             def changed(at):
                 if event:
                     return (
@@ -672,15 +783,17 @@ class Engine:
                         or not self.live.running
                         or previous.revision != str(self.live.sequence)
                     )
-                item = session.current(at)[1]
+                pos, item, _ = session.current(at)
                 return not previous or (
                     previous.image,
                     previous.revision,
                     previous.quality,
+                    previous.slot,
                 ) != (
                     item,
                     self.lib.images[item]["rev"],
                     self.lib.config["screens"][e]["quality"],
+                    slot(pos),
                 )
 
             if (
@@ -733,10 +846,10 @@ class Engine:
                         e,
                         "Vídeo sin solicitudes recientes."
                         if event
-                        else "Imagen sin confirmar. Revisa la red.",
+                        else "Contenido sin confirmar. Revisa la red.",
                     )
                     return
-            item = session.current(now)[1]
+            pos, item, _ = session.current(now)
             if event:
                 config = self.lib.config["countdown"]
                 try:
@@ -776,13 +889,21 @@ class Engine:
             suffix = "/index.m3u8" if event else ".jpg"
             url = f"{prefix}{secrets.token_urlsafe(24)}{suffix}"
             ticket = self.tickets[url] = Ticket(
-                e, item, revision, quality, now, live=bool(event)
+                e,
+                item,
+                revision,
+                quality,
+                now,
+                live=bool(event),
+                slot=None if event else slot(pos),
             )
             ticket.event = self.event(
                 e,
                 "playback",
                 f"Emisión de fin de año · {self.live.profile[1]}p · {self.live.profile[2]} fps"
                 if event
+                else "Envío de vídeo"
+                if ticket.slot
                 else "Envío de imagen",
                 item,
             )

@@ -302,12 +302,18 @@ class Library:
         i = d.get("id") or uid()
         items = d["items"]
         if not 1 <= len(items) <= 500 or any(x["id"] not in self.images for x in items):
-            raise ValueError("Añade entre 1 y 500 imágenes disponibles.")
+            raise ValueError("Añade entre 1 y 500 elementos disponibles.")
+        if any(
+            not self.images[x["id"]].get("video", {"ready": True})["ready"]
+            for x in items
+        ):
+            raise ValueError("Espera a que el vídeo esté preparado.")
         p = dict(
             id=i,
             name=label(d["name"]),
             duration=seconds(d["duration"]),
             shuffle=bool(d.get("shuffle")),
+            repeat=d.get("repeat") is not False,
             transition=transition(d.get("transition")),
             items=[
                 dict(
@@ -315,6 +321,12 @@ class Library:
                     duration=seconds(x["duration"])
                     if x.get("duration") is not None
                     else None,
+                    # A video without its own time plays once, otherwise it loops.
+                    **(
+                        {"sound": x.get("sound") is True}
+                        if "video" in self.images[x["id"]]
+                        else {}
+                    ),
                 )
                 for x in items
             ],
