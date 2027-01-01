@@ -73,6 +73,6 @@ La app de Google TV requiere Android Studio o el SDK de Android con la plataform
 python tools/server.py
 ```
 
-`tools/server.py` ejecuta el servidor real con imágenes de muestra para probar la app sin Home Assistant. En el emulador escribe la dirección `10.0.2.2`. La versión de publicación se firma con `android/keystore.properties`, que no forma parte del repositorio.
+`tools/server.py` ejecuta el servidor real con imágenes de muestra para probar la app sin Home Assistant. En el emulador escribe la dirección `10.0.2.2`. `tools/sign.sh` crea la clave de subida la primera vez y genera el paquete firmado. La clave y `android/keystore.properties` no forman parte del repositorio.
 
 La prueba de Core arranca Home Assistant 2026.12.3 en un contenedor aislado sin red externa. Simula el descubrimiento de Supervisor y los receptores Cast, y usa la API HTTP de la app y los servicios reales de Core.
