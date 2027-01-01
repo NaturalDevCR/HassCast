@@ -45,7 +45,7 @@ Integración HA ┴─ Engine ─ Router ─┬─ HomeAssistant ─ Cast (igual
 - `Router`, en `app/tv.py`. Implementa la interfaz `Player` existente y elige adaptador por identificador. Las pantallas TV usan `tv:<uid>`. El resto va a `HomeAssistant`. Un fallo al consultar Cast no oculta las pantallas TV.
 - `Timeline.upcoming(now)`, nuevo. Indica la siguiente imagen, que viaja dentro de cada orden `show` para precargarla. La interfaz `Player` y el adaptador Cast no cambian.
 - `Engine.wake(entity)`, nuevo. Cancela la espera de reintento cuando un TV se reconecta, para reanudar de inmediato en vez de esperar hasta 60 s.
-- `Library`: tabla nueva `televisions(id, secret, model, created)`. El permiso de control se guarda en la pantalla como `control`. Los datos existentes no cambian.
+- `Library`: tabla nueva `televisions(id, secret, model, created)`. Los permisos del mando se guardan en la pantalla como `control` (pausar, avanzar, detener) y `choose` (elegir playlist). Los datos existentes no cambian.
 
 ### Red
 
@@ -74,7 +74,7 @@ Límites: 5 solicitudes pendientes en total, caducidad de 5 minutos, 10 códigos
 
 - Cada conexión usa un reto: el servidor envía un valor aleatorio y el TV responde con HMAC-SHA256. El secreto solo viaja al emparejar.
 - Cada TV solo puede controlarse a sí mismo. El servidor ignora cualquier destino recibido y usa la identidad de la conexión.
-- Acciones permitidas: `play`, `pause`, `resume`, `next`, `previous`, `stop`, `auto`. Un interruptor por pantalla en el panel desactiva el control desde el TV.
+- Acciones permitidas: `play`, `pause`, `resume`, `next`, `previous`, `stop`, `auto`. Dos permisos independientes por pantalla en el panel: controlar la reproducción y elegir playlists.
 - Quitar la pantalla en el panel revoca el secreto y cierra la conexión.
 - El tráfico es HTTP en la LAN, como las imágenes actuales. Quien pueda interceptar la red durante el emparejamiento podría copiar el secreto. Se documenta que debe ser una red de confianza.
 

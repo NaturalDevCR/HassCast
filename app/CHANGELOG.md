@@ -7,6 +7,11 @@
 - En Google TV la cuenta atrás sigue el reloj del servidor sin ajustar el adelanto.
 - Usa el mismo puerto multimedia, 8786. La integración 0.5.0 identifica las pantallas Google TV. Las versiones anteriores siguen funcionando.
 
+## 0.5.2
+
+- Corrige el aviso «Otro contenido activo» cuando el televisor solo muestra el logotipo que Home Assistant envía al encender un Cast. HassCast lo considera una pantalla libre y puede iniciar o recuperar la presentación.
+- El contenido de otras aplicaciones sigue protegido. Es compatible con la integración HACS 0.4.0.
+
 ## 0.5.1
 
 - Corrige saltos del reloj cuando el servidor tarda en preparar el vídeo de la cuenta atrás.

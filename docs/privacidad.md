@@ -12,7 +12,7 @@ Esta política cubre HassCast para Google TV (`com.symphonycr.hasscast`) y la ap
 
 **Qué se envía en tu red local.** Al emparejar, la app envía el fabricante y el modelo del televisor a tu propio Home Assistant. Mientras está abierta, informa del contenido que muestra y de las órdenes del mando. Para encontrar Home Assistant consulta los servicios anunciados en la red local.
 
-**Seguridad.** El televisor se identifica con una clave propia que no viaja por la red al conectarse. El tráfico local no va cifrado. Usa una red de confianza y no publiques el puerto en Internet.
+**Seguridad.** El televisor recibe una clave propia al emparejarse y después se identifica sin volver a enviarla. El tráfico local no va cifrado. Usa una red de confianza y no publiques el puerto en Internet.
 
 **Permisos.** Internet, para conectar con tu Home Assistant. Inicio con el televisor y mostrar sobre otras apps, solo para abrir HassCast al encender si lo activas. El segundo lo concedes tú en los ajustes del sistema.
 
@@ -34,7 +34,7 @@ This policy covers HassCast for Google TV (`com.symphonycr.hasscast`) and the Ha
 
 **What is sent on your local network.** When pairing, the app sends the TV manufacturer and model to your own Home Assistant. While it is open, it reports the content on screen and the commands from the remote. To find Home Assistant, it looks up the services announced on the local network.
 
-**Security.** The TV identifies itself with its own key, which is not sent over the network when it connects. Local traffic is not encrypted. Use a network you trust and do not expose the port to the Internet.
+**Security.** The TV receives its own key when pairing and then identifies itself without sending it again. Local traffic is not encrypted. Use a network you trust and do not expose the port to the Internet.
 
 **Permissions.** Internet, to connect to your Home Assistant. Start with the TV and display over other apps, only to open HassCast at startup if you turn it on. You grant the second one in the system settings.
 
