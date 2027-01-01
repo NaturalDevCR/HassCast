@@ -1,0 +1,2 @@
+network:
+  8786/tcp: Images, videos and connection of the TVs on the local network

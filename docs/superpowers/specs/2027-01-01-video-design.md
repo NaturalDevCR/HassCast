@@ -1,121 +1,121 @@
-# Vídeos y contenido externo en HassCast · Diseño
+# Videos and external content in HassCast · Design
 
-Estado: aprobado por el propietario el 1 de enero de 2027.
+Status: approved by the owner on January 1, 2027. Both deliveries were built together as HassCast 0.7.0. The section [Changes while building](#changes-while-building) lists the differences.
 
-## Objetivo
+## Goal
 
-Mostrar vídeos, también en 4K, en las mismas playlists que las imágenes, con bucle opcional. Permitir que Home Assistant envíe a HassCast contenido de otras fuentes, como el almacenamiento local, una URL de otra app o una cámara.
+Show videos, also in 4K, in the same playlists as images, with an optional loop. Let Home Assistant send HassCast content from other sources, such as local storage, a URL from another app or a camera.
 
-### Pedido por el propietario
+### Requested by the owner
 
-| Tema | Requisito |
+| Topic | Requirement |
 | --- | --- |
-| Formatos | Aceptar más formatos, no solo MP4 |
-| Resolución | Admitir 4K |
-| Bucle | Elegir si un vídeo se repite |
-| Origen | Enviar contenido desde Home Assistant de forma programática |
+| Formats | Accept more formats, not only MP4 |
+| Resolution | Support 4K |
+| Loop | Choose whether a video repeats |
+| Source | Send content from Home Assistant programmatically |
 
-### Propuesto, sujeto a aprobación
+### Proposed and approved
 
-| Tema | Propuesta |
+| Topic | Proposal |
 | --- | --- |
-| Formatos que el televisor no reproduce | Convertirlos en segundo plano |
-| Tamaño | Hasta 4 GB por archivo, sin límite de duración. Se reservan 2 GB libres en el disco |
-| Sincronización | Inicio casi simultáneo, sin igualar fotogramas entre televisores |
-| Copias de seguridad | Excluir los archivos de vídeo |
-| Sonido | Silencio por defecto en playlists. Con sonido al enviar desde Home Assistant |
-| Pantallas Cast | Se retiran antes, como ya está decidido. Los vídeos son solo para Google TV |
+| Formats that the TV cannot play | Convert them in the background |
+| Size | Up to 4 GB per file, without a length limit. 2 GB of the disk stay free |
+| Synchronization | Almost simultaneous start, without matching frames between TVs |
+| Backups | Exclude the video files |
+| Sound | Muted by default in playlists. On when sending from Home Assistant |
+| Cast screens | Removed first, as already decided. Videos are only for Google TV |
 
-### Fuera de este diseño
+### Outside this design
 
-YouTube, Netflix y contenido con DRM, RTSP directo, edición o recorte de vídeos, subtítulos, control de volumen por pantalla, varios contenidos a la vez en una pantalla y sincronización exacta.
+YouTube, Netflix and DRM content, direct RTSP, editing or trimming videos, subtitles, volume control for each screen, several contents at once on a screen, and exact synchronization.
 
-## Enfoque elegido
+## Chosen approach
 
-El servidor prepara cada vídeo una vez y sigue siendo la autoridad del tiempo. El televisor descarga el archivo, lo guarda y lo repite por sí mismo.
+The server prepares each video once and remains the authority on time. The TV downloads the file, keeps it and repeats it by itself.
 
-Alternativas descartadas:
+Rejected alternatives:
 
-- **Emitir un HLS continuo, como la cuenta atrás.** Iguala los televisores, pero codifica sin parar, no permite 4K en equipos modestos y depende siempre de la red.
-- **Que el televisor abra siempre el origen.** No necesita conversión, pero falla con formatos no admitidos, direcciones internas y certificados locales. Se usa solo para las emisiones en directo.
+- **A continuous HLS stream, like the countdown.** It matches the TVs, but it encodes without stopping, rules out 4K on modest servers and always depends on the network.
+- **The TV always opens the source.** It needs no conversion, but fails with unsupported formats, internal addresses and local certificates. It is only used for live streams.
 
-## Biblioteca
+## Library
 
-Un vídeo es un elemento más de la biblioteca. Conserva su fila en `images`, con el primer fotograma como imagen en los tres tamaños. Así sirven sin cambios las miniaturas, las playlists y las transiciones. La tabla nueva `videos(id, duration, width, height, fps, hdr, audio, state, error, variants)` guarda el resto. Los archivos van a `/data/media`, fuera de la base de datos. Los datos existentes no cambian.
+A video is one more item of the library. It keeps its row in `images`, with the first frame as its picture in the three sizes, so thumbnails, playlists and transitions work unchanged. The new table `videos` keeps the rest. The files go to `/data/media`, outside the database. Existing data does not change.
 
-### Entradas admitidas
+### Accepted inputs
 
-- Vídeo: MP4, M4V, MOV, MKV, WebM, AVI, MPEG, TS, 3GP, WMV y GIF animado. Códecs H.264, HEVC, VP8, VP9, AV1, MPEG-2, MPEG-4 y ProRes. El FFmpeg incluido ya los decodifica.
-- Imagen: se añaden AVIF y HEIC a JPG, PNG y WebP. HEIC necesita el paquete `pillow-heif`.
+- Video: MP4, M4V, MOV, MKV, WebM, AVI, MPEG, TS, 3GP, WMV and animated GIF. Codecs H.264, HEVC, VP8, VP9, AV1, MPEG-2, MPEG-4 and ProRes. The included FFmpeg already decodes them.
+- Image: AVIF and HEIC join JPG, PNG and WebP. HEIC needs the `pillow-heif` package.
 
-El contenido del archivo decide el tipo, no su extensión.
+The content of the file decides the type, not its extension.
 
-### Preparación
+### Preparation
 
-Una cola con un trabajo a la vez, baja prioridad y pausa durante la cuenta atrás. El panel muestra progreso, error y la opción de cancelar. Un vídeo sin terminar no se puede añadir a una playlist.
+A queue with one job at a time, low priority and a pause during the countdown. The panel shows progress, errors and a cancel option. An unfinished video cannot be added to a playlist.
 
-| Versión | Contenido | Cuándo |
+| Version | Content | When |
 | --- | --- | --- |
-| `original` | Mismo vídeo sin recodificar, en MP4 con arranque rápido, hasta 4K | El códec es H.264, HEVC, VP9 o AV1 |
-| `compatible` | H.264 de 8 bits hasta 1080p, 60 fps, audio AAC. El HDR se convierte a color normal | El original no es ya equivalente |
+| `original` | The same video without encoding, in MP4 with fast start, up to 4K | The codec is H.264, HEVC, VP9 or AV1 |
+| `compatible` | 8-bit H.264 up to 1080p, 60 fps, AAC audio. HDR becomes standard color | The original is not already equivalent |
 
-Copiar sin recodificar tarda segundos. Recodificar puede tardar varias veces lo que dura el vídeo en un equipo modesto. El servidor nunca codifica en 4K. Un vídeo 4K en ProRes u otro códec sin versión `original` se muestra en 1080p, y el panel lo indica.
+Copying without encoding takes seconds. Encoding may take several times the length of the video on a modest server. The server never encodes in 4K. A 4K video in ProRes or another codec without an `original` version is shown in 1080p, and the panel says so.
 
-### Subida
+### Upload
 
-El panel envía el archivo en partes de 8 MB, con progreso y reintento por parte. No depende del límite de Ingress ni guarda el archivo en memoria. Las subidas incompletas se borran a las 24 horas.
+The panel sends the file in parts of 8 MB, with progress and a retry for each part. It does not depend on the Ingress limit or keep the file in memory. Incomplete uploads are deleted after 24 hours.
 
-**Añadir desde Home Assistant** muestra las carpetas de `/media`, montadas en solo lectura, e importa una copia. Borrar el archivo de origen no afecta a las playlists. El almacenamiento de red que Home Assistant monta en `/media` también aparece.
+**Add from Home Assistant** shows the folders of `/media`, mounted read-only, and imports a copy. Deleting the source does not affect the playlists. Network storage that Home Assistant mounts in `/media` appears too.
 
-### Copias de seguridad
+### Backups
 
-`backup_exclude` omite los archivos de `/data/media`. La base de datos sí se copia. Tras restaurar en otro equipo, el vídeo aparece como **Falta el archivo**, su playlist muestra el primer fotograma y **Reemplazar** lo recupera sin rehacer nada. La documentación lo avisa.
+`backup_exclude` leaves out the files of `/data/media`. The database is copied. After a restore on another device, the video appears with a **missing file** notice, its playlist shows the first frame, and **Replace** restores it without redoing anything. The documentation explains it.
 
-## Bucle y duración
+## Loop and length
 
-| Dónde | Opción | Resultado |
+| Where | Option | Result |
 | --- | --- | --- |
-| Vídeo en una playlist | **Una vez** (por defecto) | Dura lo que dura el vídeo |
-| Vídeo en una playlist | **En bucle durante** | Se repite hasta cumplir el tiempo elegido y se corta ahí |
-| Playlist | **Repetir** (por defecto) | Vuelve a empezar, como ahora |
-| Playlist | **Una sola pasada** | Al acabar vuelve al horario vigente o detiene la presentación |
+| Video in a playlist | **Once** (default) | Lasts the length of the video |
+| Video in a playlist | **Loop for** | Repeats until the chosen time and is cut there |
+| Playlist | **Repeat** (default) | Starts again, as now |
+| Playlist | **Play once** | At the end, returns to the current schedule or stops |
 
-Un vídeo solo en una playlist que se repite queda en bucle continuo. Si una playlist de una sola pasada la inicia un horario, conserva su último elemento hasta que acaba la franja: la imagen, el último fotograma o el vídeo en bucle.
+A single video in a playlist that repeats loops continuously. If a schedule starts a playlist that plays once, its last item stays until the schedule ends: the image, the last frame or the looping video.
 
-`Timeline` acepta duraciones decimales. Cada vídeo ocupa su duración más 0,5 s de margen, en los que el televisor mantiene el último fotograma. Así no se corta el final si tarda en arrancar. En bucle continuo no hay margen: el televisor repite sin recibir órdenes nuevas. Las imágenes mantienen el mínimo de 5 segundos. Los vídeos pueden durar menos.
+`Timeline` accepts decimal lengths. Each video takes its length plus a 0.5 s margin, during which the TV keeps the last frame. The end is not cut if it starts late. A continuous loop has no margin: the TV repeats without new orders. Images keep the minimum of 5 seconds. Videos may be shorter.
 
-El motor identifica cada envío también por su posición en la lista, para que dos apariciones seguidas del mismo vídeo se reproduzcan dos veces.
+The engine also identifies each delivery by its position in the list, so the same video twice in a row plays twice.
 
-## App de Google TV (1.1.0)
+## Google TV app (1.1.0)
 
-- **Reproductor.** Media3, ya incluido, con `REPEAT_MODE_ONE` en los bucles. El vídeo usa su propia superficie y puede salir en 4K real, a diferencia de las imágenes.
-- **Transiciones.** Los efectos no se aplican a la superficie de vídeo. La app anima el primer fotograma como una imagen y arranca el vídeo debajo. Las cinco transiciones siguen disponibles.
-- **Elección de versión.** Al conectar, la app informa de los códecs y la resolución que admite. El servidor envía `original` si la pantalla está en 4K y el televisor lo admite. En otro caso envía `compatible`. Si `original` falla, la app pide `compatible` sin detener la playlist.
-- **Caché.** Guarda los vídeos completos y borra los menos usados. El límite es el menor entre 4 GB y una cuarta parte del espacio libre. Lo que no cabe se lee por red.
-- **Sin conexión.** Un bucle guardado continúa. Una playlist con varios elementos se queda en el actual, igual que ahora.
-- **Mando.** Pausa detiene el vídeo en su punto. Izquierda y derecha cambian de elemento.
-- **Emisiones.** Incluye HLS, ya presente, y el módulo DASH de Media3. Se usan desde la segunda entrega.
-- **Inicio tardío.** La orden incluye la posición. Un televisor que se reconecta entra en el punto actual.
+- **Player.** Media3, already included, with `REPEAT_MODE_ONE` for loops. Video uses its own surface and can reach real 4K, unlike images.
+- **Transitions.** Effects do not apply to the video surface. The app animates the first frame as an image and starts the video under it. The five transitions stay available.
+- **Choice of version.** When it connects, the app reports the codecs and sizes it supports. The server sends `original` if the screen is set to 4K and the TV supports it. Otherwise it sends `compatible`. If `original` fails, the app asks for `compatible` without stopping the playlist.
+- **Cache.** Keeps complete videos and deletes the least used. The limit is the lower of 4 GB and a quarter of the free space. What does not fit is read from the network.
+- **Without a connection.** A stored loop continues. A playlist with several items stays on the current one, as now.
+- **Remote.** Pause stops the video where it is. Left and right change the item.
+- **Streams.** HLS, already present, and the DASH module of Media3.
+- **Late start.** The order includes the position. A TV that reconnects joins at the current point.
 
-### Protocolo
+### Protocol
 
-La API sigue en 1. `auth` añade `video` con los códecs y la resolución de cada uno. El mensaje `show` no cambia de forma: su imagen puede llevar un campo `video` con las rutas por orden de preferencia, la posición, la duración, el bucle y el sonido. El siguiente elemento lo lleva también para descargarlo antes. El televisor responde con el `state` actual, que añade `problem` si el vídeo falla.
+The API stays at 1. `auth` adds `video` with the codecs and the size of each one. The `show` message keeps its form: its picture may carry a `video` field with the routes in order of preference, the position, the length, the loop and the sound. The next item carries it too, to be downloaded ahead. The TV answers with the present `state`, which adds `problem` if the video fails.
 
-La app 1.0.0 ignora ese campo y muestra el primer fotograma como imagen fija durante el tiempo del vídeo. El panel marca esa pantalla con **Actualiza la app para ver vídeos**.
+App 1.0.0 ignores that field and shows the first frame as a still picture for the length of the video. The panel marks that screen with a notice to update the app.
 
-`GET /tv/video/{id}/{variant}` sirve rangos de bytes con el mismo token de sesión que las imágenes y solo para contenido de la sesión actual.
+`GET /tv/video/{id}/{variant}` serves byte ranges with the same session token as the pictures, and only for content of the current session.
 
-## Enviar contenido desde Home Assistant
+## Sending content from Home Assistant
 
-La integración usa el mecanismo estándar. Cada `media_player.hasscast_*` admite `media_player.play_media` y el navegador de medios. Cualquier automatización, script, panel o app que use la API de Home Assistant puede enviar contenido. HassCast no abre otro puerto ni crea otra contraseña.
+The integration uses the standard mechanism. Each `media_player.hasscast_*` supports `media_player.play_media` and the media browser. Any automation, script, dashboard or app that uses the Home Assistant API can send content. HassCast opens no other port and creates no other password.
 
 ```yaml
 action: media_player.play_media
 target:
-  entity_id: media_player.hasscast_recepcion
+  entity_id: media_player.hasscast_reception
 data:
   media:
-    media_content_id: media-source://media_source/local/promos/verano.mkv
+    media_content_id: media-source://media_source/local/promos/summer.mkv
     media_content_type: video/x-matroska
   extra:
     loop: true
@@ -123,95 +123,80 @@ data:
     sound: false
 ```
 
-### Orígenes
+### Sources
 
-| Origen | Cómo llega al televisor |
+| Source | How it reaches the TV |
 | --- | --- |
-| Biblioteca de HassCast: playlist, imagen o vídeo | Igual que al iniciarlo en el panel |
-| Archivo de `/media` | La integración pasa la ruta y el servidor lo lee directamente |
-| Otra fuente de medios de Home Assistant | La integración obtiene su URL y el servidor la retransmite |
-| URL `http` o `https` de un archivo, por ejemplo de otra app | El servidor la retransmite |
-| Emisión HLS o DASH, incluidas las cámaras con HLS de Home Assistant | El televisor la abre directamente, porque no hay archivo que preparar |
+| HassCast library: playlist, image or video | As when started in the panel |
+| File in `/media` | The integration passes the path and the server reads it directly |
+| Another media source of Home Assistant | The integration gets its URL and the server fetches it |
+| `http` or `https` URL of a file, for example from another app | The server fetches it |
+| HLS or DASH stream, including Home Assistant cameras with HLS | The TV opens it directly, because there is no file to prepare |
 
-Los envíos no se guardan en la biblioteca. Si el televisor admite el formato, empieza al momento. Si no, el servidor lo convierte, la entidad muestra `buffering` y empieza al terminar. Las conversiones temporales se reutilizan y ocupan como máximo 5 GB.
+What is sent does not stay in the library. If the TV supports the format, it starts at once. If not, the server converts it, the entity shows `buffering` and it starts at the end. Temporary conversions are reused and take 5 GB at most.
 
-### Opciones
+### Options
 
-| Opción en `extra` | Valor por defecto |
+| Option in `extra` | Default |
 | --- | --- |
 | `loop` | `false` |
-| `duration`, en segundos | 60 en imágenes. En vídeos, hasta que acaben. Con `loop` o en directo, hasta detenerlo |
+| `duration`, in seconds | 60 for images. Videos, until they end. With `loop` or live, until stopped |
 | `sound` | `true` |
 | `transition` | `fade` |
-| `title` | Nombre del archivo |
+| `title` | Name of the file |
 
-Al terminar, la pantalla vuelve a la playlist u horario anterior, con el mecanismo temporal que ya usa `hasscast.show_image`. Varias pantallas en la misma acción empiezan juntas.
+At the end, the screen returns to its earlier playlist or schedule, with the temporary mechanism that `hasscast.show_image` already uses. Several screens in one action start together.
 
-La acción nueva `hasscast.import_media` guarda el contenido en la biblioteca con `name` y `category`, y puede añadirlo a una playlist con `playlist`. Devuelve el identificador.
+The new action `hasscast.import_media` saves the content to the library with `name` and `category`, and can add it to a playlist with `playlist`. It returns the identifier.
 
-La entidad añade posición, duración, título y el estado `buffering`. Las entidades y acciones actuales no cambian.
+The entity adds position, duration, title and the `buffering` state. Present entities and actions do not change.
 
 ### Cinema Studio
 
-Cinema Studio prepara clips, los elige por temporada y colección, y devuelve en `cinema_studio.select_next_clip` una URI `media-source://` de un MP4 guardado en `/media`. HassCast la reproduce sin cambios en Cinema Studio y sin duplicar su biblioteca.
+Cinema Studio prepares clips, chooses them by season and collection, and returns in `cinema_studio.select_next_clip` a `media-source://` URI of an MP4 stored in `/media`. HassCast plays it without changes in Cinema Studio and without a copy of its library. The entity publishes in `media_content_id` the same URI that it received, so scripts that confirm playback by looking for `clip_id` in that attribute still work. A looping clip may last longer than Cinema Studio keeps its files: the TV continues with its cached copy.
 
-```yaml
-- action: cinema_studio.select_next_clip
-  response_variable: clip
-- action: media_player.play_media
-  target:
-    entity_id: media_player.hasscast_recepcion
-  data:
-    media:
-      media_content_id: "{{ clip.media_content_id }}"
-      media_content_type: "{{ clip.media_content_type }}"
-```
+### Security
 
-La entidad publica en `media_content_id` la misma URI que recibió. Los scripts que confirman la reproducción buscando `clip_id` en ese atributo siguen funcionando. Un clip en bucle puede durar más que la retención de archivos de Cinema Studio: el televisor continúa con su copia en caché.
-
-### Seguridad
-
-- Solo la integración, con su clave interna, puede enviar orígenes. El televisor nunca propone una URL.
-- Se aceptan `http` y `https`. Se bloquean las direcciones del propio contenedor y de la red interna de Supervisor, salvo Home Assistant. La comprobación se repite en cada redirección.
-- Las rutas se limitan a `/media`, también después de resolver enlaces simbólicos.
-- Las URL pueden llevar claves. No se escriben en el historial, el registro ni el panel. En las emisiones directas el televisor sí recibe la URL completa.
-- FFmpeg trata archivos no fiables: se ejecuta con los protocolos limitados a archivos locales, sin abrir direcciones de red, tiempo máximo y límite de resolución.
+- Only the integration, with its internal key, can send sources. The TV never proposes a URL.
+- `http` and `https` are accepted. Addresses of the container itself and of the internal network of Supervisor are blocked, except Home Assistant. Every redirect is checked again.
+- Paths are limited to `/media`, also after resolving symbolic links.
+- URLs may carry keys. They are not written to the history, the log or the panel. For live streams, the TV does receive the full URL.
+- FFmpeg handles untrusted files: it runs with the protocols limited to local files, without opening network addresses, with a time limit and a size limit.
 
 ## Panel
 
-- **Biblioteca** acepta vídeos, muestra duración, resolución y progreso, y permite reproducir una vista previa de la versión compatible.
-- **Playlists** ofrece por vídeo **Una vez** o **En bucle durante**, y **Sonido**. La playlist ofrece **Repetir** o **Una sola pasada**.
-- **Ajustes** muestra el espacio usado por los vídeos y el disponible.
+- **Library** accepts videos, shows length, size and progress, and plays a preview of the compatible version.
+- **Playlists** offers **Once** or **Loop for**, and **Sound**, for each video. The playlist offers **Repeat** or **Play once**.
+- **Settings** shows the space used by videos and the space available.
 
-## Errores
+## Errors
 
-| Caso | Resultado |
+| Case | Result |
 | --- | --- |
-| Archivo dañado o no admitido | El panel o la acción devuelve la causa. No queda nada a medias |
-| Disco sin espacio | Se rechaza antes de empezar |
-| El servidor se reinicia al convertir | El trabajo vuelve a empezar |
-| El vídeo no se reproduce en el televisor | Prueba la versión compatible. Si también falla, muestra el primer fotograma y registra el error |
-| La URL deja de responder | Reintenta 30 s y vuelve al contenido anterior |
-| La cámara solo ofrece WebRTC | La acción devuelve un error claro |
+| Damaged or unsupported file | The panel or the action returns the cause. Nothing is left halfway |
+| Disk without space | Rejected before starting |
+| The server restarts while converting | The job starts again |
+| The video does not play on the TV | Tries the compatible version. If that fails too, shows the first frame and records the error |
+| The URL stops answering | Tries for 30 s and returns to the earlier content |
+| The camera only offers WebRTC | The action returns a clear error |
 
-## Entrega
+## Tests
 
-1. **HassCast 0.7.0 y app 1.1.0.** Retirada de Cast, con un paso para pasar cada pantalla Cast a la app sin perder sus horarios, vídeos en la biblioteca, formatos, 4K, bucle y sonido.
-2. **HassCast 0.8.0, integración 0.6.0.** `play_media`, navegador de medios, URL, emisiones e `import_media`. La app 1.1.0 ya incluye el reproductor de emisiones, así que esta fase no necesita otra versión en Google Play.
+- **Server:** small samples of each format created with FFmpeg, rotation, HDR, damaged files, upload in parts, full disk, restart, byte ranges and permissions.
+- **Time:** decimal lengths, loop, single pass, pause, schedules and the same video twice in a row.
+- **Compatibility:** app 1.0.0 receives still pictures, and data from 0.6.0 is kept.
+- **Integration:** each source, several screens, return to the earlier content, paths outside `/media` and blocked addresses, against real Home Assistant Core.
+- **App:** protocol, choice of version and cache on the JVM. Transitions and loop in the emulator.
+- **Real TV:** 4K, sound, continuity of the loop and 24 hours in a row. The emulator does not prove 4K or the codecs of a TV.
 
-La fase 1 se publica cuando Google apruebe la 1.0.0 y se pruebe en un televisor real. La declaración de datos de Google Play no cambia: el tráfico sigue entre el televisor y la red del usuario, salvo las URL externas que el propio usuario envíe. La política de privacidad debe mencionarlo.
+## Risks
 
-## Pruebas
+- 4K depends on the TV. One that does not support the codec shows 1080p.
+- The conversion time on modest servers is not measured. It will be measured before publishing figures.
+- A loop may show a very short pause when it restarts on some models.
 
-- **Servidor:** muestras pequeñas de cada formato generadas con FFmpeg, rotación, HDR, archivos dañados, subida por partes, disco lleno, reinicio, rangos de bytes y permisos.
-- **Tiempo:** duraciones decimales, bucle, una sola pasada, pausa, horarios y dos vídeos iguales seguidos.
-- **Compatibilidad:** la app 1.0.0 recibe imágenes fijas y los datos de 0.6.0 se conservan.
-- **Integración:** cada origen, varias pantallas, regreso al contenido anterior, rutas fuera de `/media` y direcciones bloqueadas, contra Home Assistant Core real.
-- **App:** protocolo, elección de versión y caché en JVM. Transiciones y bucle en el emulador.
-- **Televisor real:** 4K, sonido, continuidad del bucle y 24 horas seguidas. El emulador no demuestra el 4K ni los códecs del televisor.
+## Changes while building
 
-## Riesgos
-
-- El 4K depende del televisor. Uno que no admita el códec verá 1080p.
-- El tiempo de conversión en equipos modestos no está medido. Se medirá antes de publicar cifras.
-- El bucle puede mostrar una pausa muy breve al reiniciar en algunos modelos.
+- There is one delivery instead of two: HassCast 0.7.0, integration 0.6.0 and TV app 1.1.0.
+- The server downloads a file completely before showing it, instead of relaying it. Every TV then reads the same checked copy.
+- The panel, the TV app and the integration are in English and Spanish, with a selector in the panel and in the TV app.

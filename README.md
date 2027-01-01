@@ -1,57 +1,63 @@
 # HassCast
 
-Cartelería digital local para Home Assistant OS y Google TV. Administra imágenes y playlists desde un panel Ingress en español y elige uno o varios televisores. Cada pantalla admite una lista independiente o una presentación compartida.
+Local digital signage for Home Assistant OS and Google TV. Manage images, videos and playlists from a panel inside Home Assistant, in English or Spanish, and choose one or more TVs. Each screen can have its own playlist or share a presentation with others.
 
-[Agregar repositorio a Home Assistant](https://my.home-assistant.io/redirect/supervisor_addon/?repository_url=https%3A%2F%2Fgithub.com%2FNaturalDevCR%2FHassCast)
+[Add the repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_addon/?repository_url=https%3A%2F%2Fgithub.com%2FNaturalDevCR%2FHassCast)
 
-![Panel inicial de HassCast](docs/panel.png)
+![The HassCast panel](docs/panel.png)
 
-## Instalar
+## Install
 
-1. Abre **Ajustes → Aplicaciones → Tienda de aplicaciones → ⋮ → Repositorios**. Agrega `https://github.com/NaturalDevCR/HassCast`.
-2. Busca HassCast, instala, inicia la app y activa **Mostrar en la barra lateral**. La instalación compila el contenedor localmente y requiere Internet. Se admiten amd64 y aarch64.
-3. Instala la app HassCast en cada televisor Google TV y añádelo desde **Pantallas → Añadir Google TV**.
-4. Sigue la [guía de uso, red y actualización](app/DOCS.md). En la primera ejecución no hay pantallas asociadas.
+1. Open **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/NaturalDevCR/HassCast`.
+2. Find HassCast, install it, start it and turn on **Show in sidebar**. The installation builds the container on your server and needs Internet access. amd64 and aarch64 are supported.
+3. Install the HassCast app on each Google TV and add it from **Screens → Add Google TV**.
+4. Follow the [guide to use, network and updates](app/DOCS.md). The first start has no screens.
 
-## Integración para automatizaciones
+## Integration for automations
 
-En HACS o Marketplace agrega este mismo repositorio como **Integración** y descarga HassCast. En **Ajustes → Dispositivos y servicios** confirma la integración descubierta o añade HassCast. Se requieren Home Assistant Core 2026.12 o posterior y la app HassCast 0.4.0 o posterior en Home Assistant OS.
+In HACS, add this same repository as an **Integration** and download HassCast. In **Settings → Devices & services**, confirm the discovered integration or add HassCast. It needs Home Assistant Core 2026.12 or later and the HassCast app on Home Assistant OS.
 
-[Instalación, entidades, acciones y ejemplos de automatización](docs/integracion.md)
+Each screen is a `media_player`. Any automation, script or app of Home Assistant can send it images, videos and streams with `media_player.play_media`, from local media, other media sources, a web address or a camera with HLS.
 
-## Fin de año y monitoreo
+[Installation, entities, actions and automation examples](docs/integration.md)
 
-En **Fin de año** elige la zona horaria, la imagen de fondo y el mensaje. **Simular medianoche** reproduce la animación solo en el panel. En **Programar inicio** elige una fecha, una hora y uno o varios televisores. El inicio es único y se puede editar o cancelar. Consulta la [guía de programación de fin de año](app/DOCS.md#programar-el-inicio-de-fin-de-año). La app genera localmente un vídeo HLS silencioso con FFmpeg y H.264. Usa las fuentes [Cinzel](app/fonts/Cinzel-OFL.txt) y [Montserrat](app/fonts/Montserrat-OFL.txt) bajo la licencia SIL Open Font License.
+## Videos
 
-![Vista previa de fin de año](docs/contador.png)
+Upload videos or import them from the media folder of Home Assistant. HassCast accepts MP4, MOV, MKV, WebM, AVI, MPEG, WMV and more, up to 4 GB each. It converts what a TV cannot play and keeps 4K for the TVs that support it. In a playlist, each video plays once or loops for the time you choose. See the [video guide](app/DOCS.md#videos).
 
-En **Monitoreo** consulta el historial local de cada pantalla y los desfases entre las listas en curso. Consulta la [guía de diagnóstico](app/DOCS.md#monitoreo) para interpretar las señales de Cast.
+## New Year and monitoring
 
-## App de Google TV
+In **New Year**, choose the time zone, the language, the background and the greeting. **Simulate midnight** plays the animation only in the panel. **Schedule start** takes a date, a time and one or more TVs for a single start that you can edit or cancel. See the [New Year guide](app/DOCS.md#new-year). The app creates a silent HLS video on your server with FFmpeg and H.264. It uses the fonts [Cinzel](app/fonts/Cinzel-OFL.txt) and [Montserrat](app/fonts/Montserrat-OFL.txt) under the SIL Open Font License.
 
-El código está en [`android/`](android/). Muestra las presentaciones con transiciones configurables por playlist, sigue el reloj del servidor en la cuenta atrás y permite controlar ese televisor con su mando según los permisos del panel. Consulta la [guía](app/DOCS.md#google-tv) y la [política de privacidad](docs/privacidad.md).
+![New Year preview](docs/countdown.png)
 
-Google Cast se retira en dos pasos. La versión 0.6 mantiene las pantallas Cast ya configuradas y la siguiente dejará de admitirlas.
+**Monitoring** shows the local history of each screen and the offsets between screens that share a playlist. See the [diagnosis guide](app/DOCS.md#monitoring).
 
-## Funcionamiento
+## Google TV app
 
-El backend Python usa aiohttp, SQLite y Pillow. El panel HTML, CSS y JavaScript se comunica por HTTP y WebSocket a través de [Ingress](https://contributors.home-assistant.io/apps/guides/ingress/). La app usa la [API de Home Assistant mediante Supervisor](https://contributors.home-assistant.io/apps/guides/communication/) para consultar las entidades Cast y llamar a las acciones del reproductor. El permiso de Supervisor de nivel predeterminado permite consultar la IP local. Los iconos de [Lucide](https://lucide.dev/) están incluidos con su [licencia](app/LUCIDE-LICENSE).
+The source is in [`android/`](android/). It plays the presentations with the transition of each playlist, follows the clock of the server, and lets the remote control that TV within the permissions set in the panel. See the [guide](app/DOCS.md#google-tv) and the [privacy policy](docs/privacidad.md).
 
-En las pantallas Cast se usa el receptor integrado con JPEG, un [formato compatible](https://developers.google.com/cast/docs/media). Cada cambio solicita la siguiente imagen mediante media_player.play_media, sin enviar una parada intermedia. Así se aprovecha el descubrimiento y la conexión que ya gestiona Home Assistant. Una conexión directa con PyChromecast exigiría gestionar de nuevo el descubrimiento y el ciclo de conexión, y no eliminaría las limitaciones del receptor. El servicio de imágenes utiliza una IP LAN para evitar problemas de DNS de los televisores.
+Google Cast is no longer used since version 0.7.0. Screens configured with Cast [move to the app](app/DOCS.md#move-from-google-cast) without losing their playlist, group or schedules.
 
-El reloj central calcula la imagen actual sin acumular el tiempo de respuesta de cada TV. Cada envío se procesa por separado. Cast puede mostrar transiciones negras, logos o carga, limitar la resolución, cerrar sesiones o introducir desfases. No se garantiza sincronización de fotogramas ni reproducción continua durante horas sin pruebas físicas. El funcionamiento de HassCast es local y no usa servicios de pago. El receptor de Google puede necesitar acceso a Internet. Los intervalos cortos incrementan los cambios de estado en el historial de Home Assistant.
+## How it works
 
-## Alcance
+The Python backend uses aiohttp, SQLite, Pillow and FFmpeg. The HTML, CSS and JavaScript panel communicates over HTTP and WebSocket through [Ingress](https://contributors.home-assistant.io/apps/guides/ingress/). The app uses the [Home Assistant API through Supervisor](https://contributors.home-assistant.io/apps/guides/communication/) for the time zone and the local address. The [Lucide](https://lucide.dev/) icons are included with their [license](app/LUCIDE-LICENSE).
 
-HassCast incluye biblioteca y categorías, listas en bucle, vista previa, grupos, programación semanal y por fecha, prioridades, listas predeterminadas, sincronización y recuperación automática. La programación general comienza desactivada. Consulta la [guía de horarios y recuperación](app/DOCS.md#programación-semanal) antes de activarla.
+The server is the only authority on time and content. Each TV keeps a WebSocket open, receives the current and the next item, downloads them ahead and reports what it really shows. A TV that reconnects joins the presentation at its current point. Screens that share a playlist start each item almost together, but frames are not matched between TVs.
 
-![Calendario de ejemplo con receptores simulados](docs/agenda.png)
+HassCast works on the local network and uses no paid or cloud services.
 
-La integración incluye avisos temporales con retorno a la presentación. El control de la alimentación de los televisores queda para otra versión. El motor está separado del adaptador Cast mediante la interfaz Player.
+## Scope
 
-## Desarrollo
+HassCast includes a library with categories, looping playlists, previews, groups, weekly and dated schedules, priorities, default playlists, temporary content, synchronization and automatic recovery. Scheduling starts turned off. Read the [guide to schedules and recovery](app/DOCS.md#weekly-schedule) before turning it on.
 
-Con Python 3.13 y Docker, desde la raíz del repositorio ejecuta
+![Sample schedule with simulated TVs](docs/schedule.png)
+
+It does not play protected services such as YouTube or Netflix, and it does not turn TVs on or off.
+
+## Development
+
+With Python 3.13 and Docker, run from the root of the repository:
 
 ```sh
 python3 -m venv .venv
@@ -64,15 +70,17 @@ tests/core_smoke.sh
 docker build -t hasscast:local app
 ```
 
-Las pruebas usan receptores simulados. Con Chrome instalado puedes ejecutar `CHROME_CHANNEL=chrome pytest -q` en lugar de instalar Chromium. La app real requiere Supervisor. El servidor Ingress solo admite la dirección interna de Supervisor. El panel y su API de administración no se publican en el puerto multimedia. Ese puerto acepta televisores Google TV emparejados con un código, y cada uno solo puede controlar su propia pantalla.
+The tests use simulated TVs. With Chrome installed you can run `CHROME_CHANNEL=chrome pytest -q` instead of installing Chromium. The real app needs Supervisor. The Ingress server only accepts the internal address of Supervisor. The panel and its management API are never published on the media port. That port accepts Google TVs paired with a code, and each one can only control its own screen.
 
-La app de Google TV requiere Android Studio o el SDK de Android con la plataforma 37. Desde `android/`:
+Texts in the source are English. Spanish lives in [`app/static/es.json`](app/static/es.json) for the panel and the server, in `custom_components/hasscast/translations` for the integration and in `android/app/src/main/res/values-es` for the TV app. A test fails when a text has no translation.
+
+The Google TV app needs Android Studio or the Android SDK with platform 37. From `android/`:
 
 ```sh
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 python tools/server.py
 ```
 
-`tools/server.py` ejecuta el servidor real con imágenes de muestra para probar la app sin Home Assistant. En el emulador escribe la dirección `10.0.2.2`. `tools/sign.sh` crea la clave de subida la primera vez y genera el paquete firmado. La clave y `android/keystore.properties` no forman parte del repositorio.
+`tools/server.py` runs the real server with sample images to try the app without Home Assistant. In the emulator, enter the address `10.0.2.2`. `tools/sign.sh` creates the upload key the first time and builds the signed bundle. The key and `android/keystore.properties` are not part of the repository.
 
-La prueba de Core arranca Home Assistant 2026.12.3 en un contenedor aislado sin red externa. Simula el descubrimiento de Supervisor y los receptores Cast, y usa la API HTTP de la app y los servicios reales de Core.
+The Core test starts Home Assistant 2026.12.3 in a container without network access. It simulates Supervisor discovery and the TVs, and uses the HTTP API of the app and the real services of Core.

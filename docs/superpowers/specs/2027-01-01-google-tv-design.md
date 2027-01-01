@@ -1,170 +1,168 @@
-# HassCast para Google TV · Diseño
+# HassCast for Google TV · Design
 
-Estado: aprobado el 2027-01-01.
+Status: approved on 2027-01-01. Google Cast was removed later, in the [video design](2027-01-01-video-design.md).
 
-## Objetivo
+## Goal
 
-Publicar en Google Play una app nativa para Google TV y Android TV que se empareja con una instalación de HassCast en Home Assistant OS y funciona como una pantalla más. El modo Google Cast actual sigue igual. Ambos tipos de pantalla conviven en las mismas playlists, horarios, grupos y cuenta atrás.
+Publish on Google Play a native app for Google TV and Android TV that pairs with a HassCast installation on Home Assistant OS and works as one more screen. The present Google Cast mode stays the same. Both kinds of screen live together in the same playlists, schedules, groups and countdown.
 
-Beneficio frente a Cast: la app controla la imagen, así que precarga la siguiente, hace una transición sin negro ni logos y confirma lo que realmente muestra.
+Benefit over Cast: the app controls the picture, so it loads the next one ahead, changes without black frames or logos, and confirms what it really shows.
 
-### Decisiones tomadas
+### Decisions
 
-| Tema | Decisión |
+| Topic | Decision |
 | --- | --- |
-| Rol en el TV | Reproductor y control local de ese mismo televisor |
-| Arranque | Con la app abierta. Autoarranque opcional, sujeto al modelo |
-| Publicación | Google Play, cuenta de organización existente |
-| Red | Solo red local. Sin nube, cuentas, anuncios ni analítica |
-| Idiomas | Español e inglés |
+| Role on the TV | Player and local control of that same TV |
+| Start | With the app open. Optional start with the TV, depending on the model |
+| Publication | Google Play, existing organization account |
+| Network | Local network only. No cloud, accounts, ads or analytics |
+| Languages | Spanish and English |
 
-### Fuera de la versión 1
+### Outside version 1
 
-Panel completo en el TV, acceso remoto fuera de la LAN, modo kiosco estricto, vídeos en la biblioteca, bucle sin conexión, conversión automática de una pantalla Cast en pantalla TV, varias instalaciones de HassCast por televisor.
+The full panel on the TV, remote access from outside the LAN, strict kiosk mode, videos in the library, looping without a connection, automatic conversion of a Cast screen into a TV screen, and several HassCast installations for one TV.
 
-## Enfoque elegido
+## Chosen approach
 
-El servidor sigue siendo la única autoridad del tiempo y el contenido. El TV mantiene un WebSocket y obedece órdenes.
+The server remains the only authority on time and content. The TV keeps a WebSocket and follows orders.
 
-Alternativas descartadas:
+Rejected alternatives:
 
-- **Motor autónomo en el TV.** Permite seguir sin servidor, pero duplica horarios, prioridades, mezcla y recuperación en Kotlin. Se puede añadir después sobre el mismo protocolo.
-- **WebView que envuelve una página.** Es rápido de hacer, pero depende del WebView de cada televisor, consume más memoria y se expone a rechazo por funcionalidad mínima.
+- **Autonomous engine on the TV.** It could continue without a server, but it duplicates schedules, priorities, shuffle and recovery in Kotlin. It can be added later on the same protocol.
+- **WebView around a page.** Quick to build, but it depends on the WebView of each TV, uses more memory and risks a rejection for minimum functionality.
 
 ```
-Panel Ingress ─┐
-Integración HA ┴─ Engine ─ Router ─┬─ HomeAssistant ─ Cast (igual que hoy)
-                                   └─ TvHub ─ WebSocket :8786 ─ App Google TV
+Ingress panel ──┐
+HA integration ─┴─ Engine ─ Router ─┬─ HomeAssistant ─ Cast (as today)
+                                    └─ TvHub ─ WebSocket :8786 ─ Google TV app
 ```
 
-## Servidor (add-on 0.6.0)
+## Server (app 0.6.0)
 
-### Componentes
+### Components
 
-- `app/tv.py`, nuevo. Contiene `TvHub`, con el emparejamiento, las conexiones y el estado por pantalla, y las rutas `/tv/*`.
-- `Router`, en `app/tv.py`. Implementa la interfaz `Player` existente y elige adaptador por identificador. Las pantallas TV usan `tv:<uid>`. El resto va a `HomeAssistant`. Un fallo al consultar Cast no oculta las pantallas TV.
-- `Timeline.upcoming(now)`, nuevo. Indica la siguiente imagen, que viaja dentro de cada orden `show` para precargarla. La interfaz `Player` y el adaptador Cast no cambian.
-- `Engine.wake(entity)`, nuevo. Cancela la espera de reintento cuando un TV se reconecta, para reanudar de inmediato en vez de esperar hasta 60 s.
-- `Library`: tabla nueva `televisions(id, secret, model, created)`. Los permisos del mando se guardan en la pantalla como `control` (pausar, avanzar, detener) y `choose` (elegir playlist). Los datos existentes no cambian.
+- `app/tv.py`, new. Contains `TvHub`, with pairing, connections and the state of each screen, and the `/tv/*` routes.
+- `Router`, in `app/tv.py`. Implements the existing `Player` interface and chooses an adapter by identifier. TV screens use `tv:<uid>`. The rest goes to `HomeAssistant`. A failure to query Cast does not hide the TV screens.
+- `Timeline.upcoming(now)`, new. Returns the next picture, which travels inside each `show` order so that the TV loads it ahead. The `Player` interface and the Cast adapter do not change.
+- `Engine.wake(entity)`, new. Cancels the retry delay when a TV reconnects, to resume at once instead of waiting up to 60 s.
+- `Library`: new table `televisions(id, secret, model, created)`. The permissions of the remote are saved in the screen as `control` (pause, skip, stop) and `choose` (choose a playlist). Existing data does not change.
 
-### Red
+### Network
 
-Se reutiliza el puerto 8786, ya publicado. No hay puertos nuevos que configurar. Hoy la documentación dice que ese puerto no expone control; pasa a exponer un control autenticado y limitado a la propia pantalla. El panel de administración sigue solo en Ingress.
+Port 8786, already published, is reused. There are no new ports to configure. The documentation said that this port exposes no control. It now exposes an authenticated control, limited to the screen itself. The management panel stays only in Ingress.
 
-| Ruta | Uso |
+| Route | Use |
 | --- | --- |
-| `GET /tv/hello` | Identifica HassCast y el rango de API admitido |
-| `POST /tv/pair` | Solicita emparejamiento. Devuelve identificador aleatorio y código de 6 dígitos |
-| `GET /tv/pair/{id}` | El TV consulta si se aprobó. Entrega el secreto hasta la primera conexión o la caducidad |
-| `GET /tv/ws` | Canal autenticado de órdenes y estado |
-| `GET /tv/image/{id}/{quality}` | Imágenes de la sesión actual, con token de sesión en cabecera |
+| `GET /tv/hello` | Identifies HassCast and the supported API range |
+| `POST /tv/pair` | Requests pairing. Returns a random identifier and a 6-digit code |
+| `GET /tv/pair/{id}` | The TV asks whether it was approved. Delivers the secret until the first connection or expiry |
+| `GET /tv/ws` | Authenticated channel for orders and state |
+| `GET /tv/image/{id}/{quality}` | Pictures of the current session, with a session token in a header |
 
-Las rutas `/cast/*` siguen iguales. La cuenta atrás usa el HLS actual con su ticket por pantalla.
+The `/cast/*` routes stay the same. The countdown uses the present HLS with a ticket for each screen.
 
-### Emparejamiento
+### Pairing
 
-1. El TV busca `_home-assistant._tcp` por NSD, que Home Assistant ya anuncia, y prueba `GET /tv/hello` en esa IP, puerto 8786. Si no aparece, se escribe la IP y el puerto.
-2. El TV solicita emparejamiento y muestra un código de 6 dígitos válido 5 minutos.
-3. El administrador abre **Pantallas → Añadir Google TV**, escribe el código, pone nombre y guarda. El panel nunca aprueba solicitudes sin código.
-4. El TV recibe su secreto de 256 bits y conecta.
+1. The TV looks for `_home-assistant._tcp` with NSD, which Home Assistant already announces, and tries `GET /tv/hello` at that IP on port 8786. If nothing appears, the user enters the IP and port.
+2. The TV requests pairing and shows a 6-digit code valid for 5 minutes.
+3. The administrator opens **Screens → Add Google TV**, enters the code and a name, and saves. The panel never approves requests without a code.
+4. The TV receives its 256-bit secret and connects.
 
-Límites: 5 solicitudes pendientes en total, caducidad de 5 minutos, 10 códigos erróneos por minuto en el panel.
+Limits: 5 pending requests in total, expiry after 5 minutes, 10 wrong codes per minute in the panel.
 
-### Seguridad
+### Security
 
-- Cada conexión usa un reto: el servidor envía un valor aleatorio y el TV responde con HMAC-SHA256. El secreto solo viaja al emparejar.
-- Cada TV solo puede controlarse a sí mismo. El servidor ignora cualquier destino recibido y usa la identidad de la conexión.
-- Acciones permitidas: `play`, `pause`, `resume`, `next`, `previous`, `stop`, `auto`. Dos permisos independientes por pantalla en el panel: controlar la reproducción y elegir playlists.
-- Quitar la pantalla en el panel revoca el secreto y cierra la conexión.
-- El tráfico es HTTP en la LAN, como las imágenes actuales. Quien pueda interceptar la red durante el emparejamiento podría copiar el secreto. Se documenta que debe ser una red de confianza.
+- Each connection uses a challenge: the server sends a random value and the TV answers with HMAC-SHA256. The secret only travels when pairing.
+- Each TV can only control itself. The server ignores any target received and uses the identity of the connection.
+- Allowed actions: `play`, `pause`, `resume`, `next`, `previous`, `stop`, `auto`. Two separate permissions for each screen in the panel: control playback and choose playlists.
+- Removing the screen in the panel revokes the secret and closes the connection.
+- Traffic is HTTP on the LAN, like the present pictures. Someone able to intercept the network during pairing could copy the secret. The documentation asks for a trusted network.
 
-### Protocolo WebSocket, API 1
+### WebSocket protocol, API 1
 
-- Servidor a TV: `challenge`, `welcome`, `show` (con la siguiente imagen), `countdown`, `stop`, `status` (modo, playlists disponibles, permiso de control), `revoked`, `error`.
-- TV a servidor: `auth`, `state` (reposo, mostrando, en pausa, error, más contenido actual), `command`.
-- Latido cada 10 s. Sin respuesta en 20 s, la pantalla pasa a `unavailable` y actúa la recuperación existente.
-- Un TV con API incompatible muestra qué lado hay que actualizar.
+- Server to TV: `challenge`, `welcome`, `show` (with the next picture), `countdown`, `stop`, `status` (mode, available playlists, permissions), `revoked`, `error`.
+- TV to server: `auth`, `state` (idle, playing, paused, error, plus the current content), `command`.
+- Heartbeat every 10 s. Without an answer for 20 s, the screen becomes `unavailable` and the existing recovery acts.
+- A TV with an incompatible API shows which side to update.
 
-### Panel e integración
+### Panel and integration
 
-- El panel distingue **Google TV** y **Google Cast**. "Confirmada por Cast" pasa a "Confirmada por el TV" donde corresponda.
-- La integración recibe un campo nuevo `kinds` y muestra el modelo de dispositivo correcto. El atributo `cast_entity` solo aparece en pantallas Cast. Entidades e identificadores existentes no cambian. Una integración antigua sigue funcionando.
-- Aviso en la documentación: un mismo televisor puede aparecer como Cast y como Google TV. Debe usarse uno solo, porque iniciar Cast tapa la app.
+- The panel tells **Google TV** from **Google Cast**. "Confirmed by Cast" becomes "Confirmed by the TV" where it applies.
+- The integration receives a new `kinds` field and shows the correct device model. The `cast_entity` attribute only appears on Cast screens. Existing entities and identifiers do not change. An older integration still works.
+- Notice in the documentation: one TV may appear both as Cast and as Google TV. Only one should be used, because starting Cast covers the app.
 
-## App Google TV (`android/`)
+## Google TV app (`android/`)
 
-Kotlin, Compose for TV, OkHttp, kotlinx.serialization, Coil y Media3 con HLS. Un solo módulo. `minSdk 26`, `targetSdk 36`. Play exige 34 o más a las apps nuevas de TV. Con 36 se evita el permiso de red local que Android 17 impone al apuntar a 37.
+Kotlin, Compose for TV, OkHttp, kotlinx.serialization, Coil and Media3 with HLS. A single module. `minSdk 26`, `targetSdk 36`. Play requires 34 or more for new TV apps. With 36, the app avoids the local network permission that Android 17 imposes when targeting 37.
 
-Identificador propuesto: `com.symphonycr.hasscast`. **Es permanente después de la primera subida.**
+Identifier: `com.symphonycr.hasscast`. **It is permanent after the first upload.**
 
-### Unidades
+### Units
 
-| Unidad | Responsabilidad |
+| Unit | Responsibility |
 | --- | --- |
-| `discovery` | Buscar Home Assistant y validar `/tv/hello` |
-| `pairing` | Solicitud, código y credencial |
-| `connection` | WebSocket, autenticación y reconexión con espera de 1 a 30 s |
-| `presentation` | Estado de reproducción, sin dependencias de Android, probado en JVM |
-| `stage` | Dibujar imágenes con fundido y la cuenta atrás con Media3 |
-| `ui` | Bienvenida, código, espera, controles, ajustes |
-| `boot` | Autoarranque opcional |
-| `demo` | Presentación incluida, sin servidor |
+| `discovery` | Find Home Assistant and check `/tv/hello` |
+| `pairing` | Request, code and credential |
+| `connection` | WebSocket, authentication and reconnection after 1 to 30 s |
+| `presentation` | Playback state, without Android dependencies, tested on the JVM |
+| `stage` | Draw pictures with a fade, and the countdown with Media3 |
+| `ui` | Welcome, code, waiting, controls, settings |
+| `boot` | Optional start with the TV |
+| `demo` | Included presentation, without a server |
 
-### Comportamiento
+### Behavior
 
-- **Imágenes.** Cada orden `show` incluye la siguiente imagen, que se descarga por adelantado. Al recibir `show` se hace un fundido de 400 ms. Las imágenes verticales llevan fondo negro. La app dibuja en la capa de interfaz, que en muchos televisores 4K es de 1080p. Elegir 4K no garantiza 4K reales en la versión 1.
-- **Pérdida de red.** Se conserva la última imagen y se reintenta. Tras 60 s aparece un indicador discreto. Al volver, la presentación se incorpora al punto actual.
-- **Mando.** Centro y Play/Pausa alternan pausa. Izquierda y derecha cambian de imagen. Arriba o abajo abren el panel local: playlist, volver al horario, detener y ajustes. Atrás cierra el panel y después sale al inicio del TV.
-- **Cuenta atrás.** Pausar afecta solo a ese TV y al reanudar salta al directo, porque el motor no admite pausar la emisión compartida.
-- **Pantalla encendida.** Se evita el modo ambiente solo durante una presentación en curso. En pausa, espera o reposo se permite.
-- **Al salir.** Se detiene el vídeo y se cierra la conexión. No hay servicio en segundo plano.
-- **Autoarranque.** Ajuste desactivado por defecto. Requiere el permiso de superposición concedido por el usuario. Si el televisor no ofrece esa pantalla de permiso, el ajuste explica que no está disponible.
-- **Apertura desde Home Assistant.** Enlace `hasscast://open`, para usarlo con la integración Android TV Remote en automatizaciones de encendido. Se documenta con un ejemplo.
+- **Pictures.** Each `show` order includes the next picture, which is downloaded ahead. A `show` produces a 400 ms fade. Vertical pictures have a black background. The app draws on the interface layer, which is 1080p on many 4K TVs. Choosing 4K does not guarantee real 4K in version 1.
+- **Lost network.** The last picture stays and the app retries. After 60 s a discreet notice appears. On return, the presentation joins at the current point.
+- **Remote.** Center and Play/Pause toggle the pause. Left and right change the picture. Up or down open the local panel: playlist, return to the schedule, stop and settings. Back closes the panel and then leaves to the TV home.
+- **Countdown.** Pausing only affects that TV, and resuming jumps to live, because the engine cannot pause the shared stream.
+- **Screen on.** Ambient mode is prevented only while a presentation plays. It is allowed when paused, waiting or idle.
+- **Leaving.** The video stops and the connection closes. There is no background service.
+- **Start with the TV.** Off by default. It needs the overlay permission granted by the user. If the TV does not offer that permission screen, the setting explains that it is not available.
+- **Opening from Home Assistant.** The link `hasscast://open`, to use with the Android TV Remote integration in automations. Documented with an example.
 
-## Publicación en Google Play
+## Publication on Google Play
 
-Requisitos comprobados y cómo se cumplen:
-
-| Requisito | Solución |
+| Requirement | Solution |
 | --- | --- |
-| Revisores sin Home Assistant | **Modo demostración** visible en la bienvenida, con todos los controles e instrucciones en inglés en la consola |
-| Actividad leanback, banner 320×180 con nombre, icono | Recursos propios a partir de la marca actual |
-| Pantalla táctil no obligatoria | Declarado en el manifiesto |
-| AAB, 32 y 64 bits, páginas de 16 KB | Comprobación automática del AAB en cada compilación |
-| Navegación completa con mando y Atrás hasta el inicio | Pruebas de interfaz |
-| Política de privacidad pública, en ficha y app | Página web en español e inglés |
-| Seguridad de los datos | Declarar según el comportamiento real: sin datos enviados al desarrollador |
-| Ficha | Textos, capturas reales de TV, banner y gráfico en ambos idiomas |
+| Reviewers without Home Assistant | A visible **demo mode** on the welcome screen, with all controls, and instructions in English in the console |
+| Leanback activity, 320×180 banner with the name, icon | Own resources based on the present brand |
+| Touchscreen not required | Declared in the manifest |
+| AAB, 32 and 64 bits, 16 KB pages | Automatic check of the AAB in each build |
+| Full navigation with the remote, and Back to the home | Interface tests |
+| Public privacy policy, in the listing and the app | Web page |
+| Data safety | Declared according to real behavior: no data sent to the developer |
+| Listing | Texts, real TV screenshots, banner and graphic in both languages |
 
-Orden: prueba interna, prueba en televisores reales y producción. La prueba cerrada de 12 personas durante 14 días está dirigida a cuentas personales nuevas. La consola confirmará que no se pide a esta cuenta.
+Order: internal test, test on real TVs, production. The closed test of 12 people for 14 days is for new personal accounts. The console will confirm that this account does not need it.
 
-Firma con Play App Signing. La clave de subida y su contraseña quedan fuera del repositorio. La contraseña la elige el propietario.
+Signed with Play App Signing. The upload key and its password stay out of the repository. The owner chooses the password.
 
-Riesgo de marca: el nombre contiene "Cast" y la ficha menciona Home Assistant. La ficha dirá "para Home Assistant", sin logotipos ajenos y con aviso de no afiliación. Google podría pedir un cambio de nombre.
+Brand risk: the name contains "Cast" and the listing mentions Home Assistant. The listing will say "for Home Assistant", without third-party logos and with a notice of no affiliation. Google could ask for another name.
 
-## Pruebas
+## Tests
 
-- **Servidor, pytest:** emparejamiento, caducidad, límites, reto incorrecto, revocación, aislamiento entre televisores, reconexión, TV y Cast en la misma playlist, horarios, imagen temporal y cuenta atrás. Toda la batería actual debe seguir pasando.
-- **App, JVM:** estados, protocolo, precarga y reconexión contra un servidor simulado.
-- **App, emulador de Google TV:** recorrido de bienvenida, demostración, emparejamiento con el servidor real de HassCast y mando.
-- **Contrato:** los mismos mensajes JSON de ejemplo se validan en Python y Kotlin.
-- **Televisor real:** 8 horas de reproducción, corte de red, reinicio del servidor, reinicio del TV, autoarranque y cuenta atrás. Sin esto no se pasa a producción.
+- **Server, pytest:** pairing, expiry, limits, wrong challenge, revocation, isolation between TVs, reconnection, TV and Cast in one playlist, schedules, temporary picture and countdown. The whole present suite must still pass.
+- **App, JVM:** states, protocol, loading ahead and reconnection against a simulated server.
+- **App, Google TV emulator:** welcome, demo, pairing with the real HassCast server, and remote.
+- **Contract:** the same sample JSON messages are validated in Python and Kotlin.
+- **Real TV:** 8 hours of playback, network cut, server restart, TV restart, start with the TV and countdown. Without this there is no production release.
 
-## Fases
+## Phases
 
-Cada fase termina en algo comprobable.
+Each phase ends in something that can be checked.
 
-1. **Protocolo y servidor.** `tv.py`, router, emparejamiento y pruebas. Resultado: un cliente simulado recibe una playlist.
-2. **Panel e integración.** Añadir Google TV, tipos de pantalla y textos. Resultado: emparejamiento completo desde el panel.
-3. **Base Android.** Proyecto, descubrimiento, emparejamiento y conexión. Resultado: emulador emparejado.
-4. **Reproducción.** Imágenes, precarga, cuenta atrás y recuperación. Resultado: TV y Cast simulado comparten playlist.
-5. **Control local, demostración, autoarranque e idiomas.** Resultado: app completa en el emulador.
-6. **Preparación de Play.** Recursos, privacidad, ficha, AAB firmado y auditoría de cumplimiento.
-7. **Prueba interna y televisores reales.** Publicar add-on 0.6.0 antes que la app, porque la app lo necesita.
-8. **Producción.** Envío a revisión con confirmación expresa del propietario.
+1. **Protocol and server.** `tv.py`, router, pairing and tests. Result: a simulated client receives a playlist.
+2. **Panel and integration.** Add Google TV, kinds of screen and texts. Result: complete pairing from the panel.
+3. **Android base.** Project, discovery, pairing and connection. Result: a paired emulator.
+4. **Playback.** Pictures, loading ahead, countdown and recovery. Result: a TV and a simulated Cast share a playlist.
+5. **Local control, demo, start with the TV and languages.** Result: the complete app in the emulator.
+6. **Play preparation.** Resources, privacy, listing, signed AAB and compliance audit.
+7. **Internal test and real TVs.** Publish app 0.6.0 before the TV app, which needs it.
+8. **Production.** Sent to review with the express confirmation of the owner.
 
-## Riesgos abiertos
+## Open risks
 
-- El autoarranque en Google TV no está documentado por Google para televisores. Se valida en la fase 7 y puede quedar limitado a algunos modelos.
-- Las reglas de modo ambiente hablan de vídeo o animación iniciados por el usuario y no aclaran las presentaciones de imágenes fijas.
-- NSD falla entre VLAN. La entrada manual de IP lo cubre.
+- Google does not document the start with the TV for televisions. It is validated in phase 7 and may be limited to some models.
+- The ambient mode rules mention video or animation started by the user and do not clarify presentations of still pictures.
+- NSD fails between VLANs. Entering the IP by hand covers it.

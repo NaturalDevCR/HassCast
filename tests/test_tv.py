@@ -474,7 +474,7 @@ async def test_television_takes_the_place_of_a_cast_screen(house):
     old = "media_player.sala"
     pid = next(iter(lib.config["lists"]))
     row = dict(name="Sala", playlist=pid, quality="uhd", group="Planta 1")
-    rule = dict(id="r", name="Día", playlist=pid, targets=[A, old])
+    rule = dict(id="r", name="Day", playlist=pid, targets=[A, old])
     lib.save(
         screens={old: row, **lib.config["screens"]}, rules={"r": rule}, holds=[old]
     )

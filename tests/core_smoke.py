@@ -150,7 +150,7 @@ async def main():
             lib.upload("Evento", "", [b"y"] * 3)
             pid = lib.playlist(
                 dict(
-                    name="Bienvenida",
+                    name="Welcome",
                     duration=10,
                     items=[dict(id=i) for i in lib.images],
                 )
@@ -170,7 +170,7 @@ async def main():
             await hass.services.async_call(
                 "select",
                 "select_option",
-                {"entity_id": selects, "option": "Bienvenida"},
+                {"entity_id": selects, "option": "Welcome"},
                 blocking=True,
             )
             assert (
@@ -183,7 +183,7 @@ async def main():
                     "hasscast", name, {"entity_id": players, **params}, blocking=True
                 )
 
-            await send("play_playlist", playlist="Bienvenida")
+            await send("play_playlist", playlist="Welcome")
             assert len(cast.calls) == 2
             assert all(hass.states.get(e).state == "playing" for e in players)
             for command in (
@@ -239,7 +239,7 @@ async def main():
             # What Cinema Studio returns: a file of Home Assistant, by its source.
             uri = "media-source://media_source/local/clips/abc123.mp4"
             lib.save(automatic=False)
-            await send("play_playlist", playlist="Bienvenida")
+            await send("play_playlist", playlist="Welcome")
             shows = cast.calls.count("show")
             await media(players, uri, loop=True, sound=False, title="Clip")
             assert cast.calls.count("show") == shows + 2
@@ -282,8 +282,8 @@ async def main():
                 "import_media",
                 {
                     "media": {"media_content_id": uri, "media_content_type": "video"},
-                    "name": "Guardado",
-                    "playlist": "Bienvenida",
+                    "name": "Saved",
+                    "playlist": "Welcome",
                 },
                 blocking=True,
                 return_response=True,
@@ -294,7 +294,7 @@ async def main():
                     await asyncio.sleep(0.05)
             saved = lib.config["lists"][pid]["items"][-1]
             assert saved["id"] == result["id"]
-            assert lib.images[saved["id"]]["name"] == "Guardado"
+            assert lib.images[saved["id"]]["name"] == "Saved"
             assert Path(clip).exists()
             # A new Google TV screen gets the same entities.
             lib.save(

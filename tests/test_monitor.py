@@ -67,7 +67,7 @@ async def test_preview(engine, aiohttp_client):
     config = dict(
         zone="Asia/Tokyo",
         background=next(iter(engine.lib.images)),
-        headline="Feliz año",
+        headline="Happy year",
     )
     assert "Asia/Tokyo" in await (await client.get("/zones")).json()
     r = await client.post(

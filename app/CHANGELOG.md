@@ -1,53 +1,63 @@
+## 0.7.0
+
+- **Videos in the library and in playlists**, up to 4 GB each and 4K on TVs that support it. MP4, MOV, MKV, WebM, AVI, MPEG, WMV and more. HassCast converts what a TV cannot play. Update the TV app to 1.1.0 to see them.
+- Each video plays once or loops for a chosen time, with or without sound. A playlist repeats or plays once.
+- AVIF and HEIC images. **Add from Home Assistant** imports from the media folders.
+- **Home Assistant can send content to any screen** with `media_player.play_media`: local files, other media sources, web addresses, HLS and DASH streams, and cameras with HLS. The screen then returns to its playlist or schedule. `hasscast.import_media` saves content to the library. Needs integration 0.6.0.
+- **English and Spanish**, with a selector in the panel. The New Year countdown has its own language.
+- **Google Cast is removed.** Screens that used it show as retired. **Move to Google TV** keeps their playlist, group, schedules and Home Assistant entities.
+- Home Assistant backups do not include the videos. Keep the originals.
+
 ## 0.6.0
 
-- Google TV es ahora el modo principal. Instala la app HassCast en el televisor y emparéjalo con un código de 6 cifras desde **Pantallas → Añadir Google TV**.
-- **Google Cast se retira en dos pasos.** Las pantallas Cast ya configuradas siguen funcionando en esta versión, pero no se pueden añadir otras. La siguiente versión dejará de admitirlas.
-- Transiciones por playlist: corte, fundido, deslizar, barrido o acercar, con cuatro velocidades y una muestra en el editor. Se aplican en Google TV. Las playlists existentes usan un fundido.
-- **Permisos del mando** por televisor. Controlar la reproducción y elegir playlists se permiten por separado. Cada televisor solo actúa sobre su propia presentación.
-- En Google TV la cuenta atrás sigue el reloj del servidor sin ajustar el adelanto.
-- Usa el mismo puerto multimedia, 8786. La integración 0.5.0 identifica las pantallas Google TV. Las versiones anteriores siguen funcionando.
+- Google TV is now the main mode. Install the HassCast app on the TV and pair it with a 6-digit code from **Screens → Add Google TV**.
+- **Google Cast is removed in two steps.** Existing Cast screens still work in this version, but no more can be added. The next version will not support them.
+- Transitions for each playlist: cut, fade, slide, wipe or zoom, with four speeds and a sample in the editor. They apply to Google TV. Existing playlists use a fade.
+- **Remote permissions** for each TV. Controlling playback and choosing playlists are allowed separately. Each TV only acts on its own presentation.
+- On Google TV, the countdown follows the clock of the server without adjusting the delay.
+- Uses the same media port, 8786. Integration 0.5.0 identifies Google TV screens. Earlier versions still work.
 
 ## 0.5.2
 
-- Corrige el aviso «Otro contenido activo» cuando el televisor solo muestra el logotipo que Home Assistant envía al encender un Cast. HassCast lo considera una pantalla libre y puede iniciar o recuperar la presentación.
-- El contenido de otras aplicaciones sigue protegido. Es compatible con la integración HACS 0.4.0.
+- Fixes the notice about other active content when the TV only shows the logo that Home Assistant sends when it turns on a Cast device. HassCast treats it as a free screen and can start or recover the presentation.
+- Content from other apps is still protected. Compatible with HACS integration 0.4.0.
 
 ## 0.5.1
 
-- Corrige saltos del reloj cuando el servidor tarda en preparar el vídeo de la cuenta atrás.
-- Prepara hasta cinco segundos de vídeo por adelantado y ajusta resolución y frecuencia al iniciar la emisión según el rendimiento del codificador.
-- Monitoreo muestra la calidad de emisión, la reserva de vídeo en el servidor y los intervalos entre solicitudes del receptor.
-- Se reduce el consumo de la vista previa mientras se emite. Sigue siendo compatible con la integración HACS 0.4.0.
+- Fixes clock jumps when the server is slow to prepare the countdown video.
+- Prepares up to five seconds of video ahead and sets resolution and frame rate at the start according to the speed of the encoder.
+- Monitoring shows the quality of the stream, the video buffer on the server and the time between requests of the receiver.
+- The preview uses fewer resources during a show. Still compatible with HACS integration 0.4.0.
 
 ## 0.5.0
 
-- Inicio único de la cuenta atrás desde **Fin de año**, con fecha, hora y selección de uno o varios televisores. Se usa la zona horaria de la cuenta atrás.
-- Resumen, edición y cancelación del inicio programado. La agenda semanal se controla por separado.
-- Recuperación al reiniciar la app antes de medianoche. Se respetan las paradas manuales y el contenido ajeno.
-- La actualización deja el inicio sin programar. Es compatible con la integración de HACS 0.4.0 y no requiere reiniciar Core.
+- Single scheduled start of the countdown from **New Year**, with date, time and one or more TVs, in the time zone of the countdown.
+- Summary, editing and cancelling of the scheduled start. The weekly schedule is controlled separately.
+- Recovery when the app restarts before midnight. Manual stops and other content are respected.
+- The update leaves the start unscheduled. Compatible with HACS integration 0.4.0, without restarting Core.
 
 ## 0.4.0
 
-- Monitoreo de pantallas con historial local filtrable, solicitudes de descarga, confirmaciones, errores, recuperaciones y desfase entre presentaciones.
-- Cuenta atrás de fin de año con animación, fondo de la biblioteca, saludo, zona horaria independiente y simulación sin emitir.
-- Vídeo local compartido por las pantallas elegidas, con ajuste de latencia y retorno a la presentación anterior.
-- Dos sensores de diagnóstico por pantalla y acciones para iniciar y finalizar la cuenta atrás. Actualiza también la integración en HACS o Marketplace.
+- Screen monitoring with a local history and filters, download requests, confirmations, errors, recoveries and offset between presentations.
+- New Year countdown with animation, library background, greeting, separate time zone and a simulation that sends nothing.
+- Local video shared by the chosen screens, with a delay setting and return to the previous presentation.
+- Two diagnostic sensors for each screen and actions to start and end the countdown. Update the integration in HACS as well.
 
 ## 0.3.0
 
-- Integración personalizada instalable mediante el repositorio de HACS o Marketplace y configurable desde Home Assistant.
-- Descubrimiento por Supervisor y conexión interna autenticada.
-- Cinco entidades generales y cinco por pantalla configurada.
-- Once acciones para automatizaciones, con sincronización de grupo y avisos temporales con retorno a la presentación.
+- Custom integration, installable from the HACS repository and configurable in Home Assistant.
+- Discovery through Supervisor and an authenticated internal connection.
+- Five general entities and five for each screen.
+- Eleven actions for automations, with group synchronization and temporary notices that return to the presentation.
 
 ## 0.2.0
 
-- Calendario semanal con fechas específicas, franjas nocturnas, prioridades, selección múltiple y playlists predeterminadas por pantalla.
-- Zona horaria de Home Assistant y programación desactivada al actualizar desde 0.1.0.
-- Reloj compartido, orden aleatorio reproducible y resincronización de pantallas en marcha.
-- Reintentos progresivos, recuperación de sesiones programadas y protección de contenido ajeno.
-- Pausa de la programación por pantalla al tomar el control manual y opción de volver al horario.
+- Weekly calendar with specific dates, overnight schedules, priorities, multiple selection and default playlists for each screen.
+- Time zone of Home Assistant. Scheduling stays off when updating from 0.1.0.
+- Shared clock, reproducible shuffle and resynchronization of running screens.
+- Progressive retries, recovery of scheduled sessions and protection of other content.
+- Scheduling pauses on a screen that you control by hand, with an option to return to it.
 
 ## 0.1.0
 
-Primera versión de HassCast con biblioteca local, playlists, selección múltiple de pantallas, grupos, controles Cast y panel en español mediante Ingress.
+First version of HassCast, with a local library, playlists, multiple screen selection, groups, Cast controls and a panel in Spanish through Ingress.

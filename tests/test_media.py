@@ -128,7 +128,7 @@ async def test_rejects_scripts_and_damage(studio, samples, tmp_path):
 
 async def test_upload_in_pieces(studio, samples):
     data = (samples / "plain.mp4").read_bytes()
-    ticket = studio.start(dict(name="Uno", size=len(data)))
+    ticket = studio.start(dict(name="Lobby", size=len(data)))
     assert ticket["chunk"] == CHUNK
     half = len(data) // 2
     await studio.piece(ticket["id"], 0, data[:half])

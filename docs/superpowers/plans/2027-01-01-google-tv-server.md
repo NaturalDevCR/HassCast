@@ -1,67 +1,66 @@
-# Servidor para Google TV · Plan de implementación
+# Server for Google TV · Implementation plan
 
-Plan de la fase 1 del [diseño](../specs/2027-01-01-google-tv-design.md). Las fases 2 a 8 tienen su propio plan cuando les toca.
+Plan for phase 1 of the [design](../specs/2027-01-01-google-tv-design.md).
 
-**Objetivo:** un cliente WebSocket emparejado recibe una playlist, la confirma y puede controlar solo su pantalla.
+**Goal:** a paired WebSocket client receives a playlist, confirms it and can control only its own screen.
 
-**Arquitectura:** `TvHub` guarda credenciales y conexiones. `Router` implementa `Player` y reparte entre Cast y TV según el prefijo `tv:`. El motor sigue siendo la única autoridad.
+**Architecture:** `TvHub` keeps credentials and connections. `Router` implements `Player` and chooses between Cast and TV by the `tv:` prefix. The engine remains the only authority.
 
-## Restricciones
+## Constraints
 
-- Python 3.13, aiohttp, SQLite. Sin dependencias nuevas.
-- Cast se comporta igual que antes. Las 64 pruebas existentes siguen pasando.
-- Sin puertos nuevos. Las rutas `/tv/*` van en 8786.
-- El panel de administración sigue solo en Ingress.
-- Textos de usuario en español.
+- Python 3.13, aiohttp, SQLite. No new dependencies.
+- Cast behaves as before. The 64 existing tests still pass.
+- No new ports. The `/tv/*` routes are on 8786.
+- The management panel stays only in Ingress.
 
-## Archivos
+## Files
 
-| Archivo | Cambio |
+| File | Change |
 | --- | --- |
-| `app/tv.py` | Nuevo: `TvHub`, `Router`, `routes` |
+| `app/tv.py` | New: `TvHub`, `Router`, `routes` |
 | `app/cast.py` | `television(entity)` |
-| `app/library.py` | Tabla `televisions`, `pair`, `unpair` |
-| `app/playback.py` | `Timeline.upcoming`, `Engine.wake`, textos según el tipo de pantalla, pausa local de la cuenta atrás |
-| `app/server.py` | Acciones `pair_tv` y `tv_control`, revocación en `remove`, rutas y arranque |
-| `tests/test_tv.py` | Nuevo |
-| `tests/tv_protocol.json` | Mensajes de ejemplo compartidos después con Kotlin |
+| `app/library.py` | Table `televisions`, `pair`, `unpair` |
+| `app/playback.py` | `Timeline.upcoming`, `Engine.wake`, texts by kind of screen, local pause of the countdown |
+| `app/server.py` | Actions `pair_tv` and `tv_control`, revocation in `remove`, routes and startup |
+| `tests/test_tv.py` | New |
+| `tests/tv_protocol.json` | Sample messages shared later with Kotlin |
 
-## Tareas
+## Tasks
 
-Cada tarea empieza por la prueba que falla y termina con la batería completa y `ruff`.
+Each task starts with a failing test and ends with the full suite and `ruff`.
 
-### 1. Credenciales y emparejamiento
+### 1. Credentials and pairing
 
-- [x] `Library.pair(entity, secret, model)`, `Library.unpair(entity)` y `Library.televisions: dict[str, dict]`.
+- [x] `Library.pair(entity, secret, model)`, `Library.unpair(entity)` and `Library.televisions: dict[str, dict]`.
 - [x] `TvHub.request(model) -> dict(id, code, expires_in)`. `TvHub.approve(code) -> str`. `TvHub.poll(id) -> dict`.
-- [x] Pruebas: aprobación, código erróneo, caducidad a 5 minutos, 5 solicitudes, 10 errores por minuto, entrega repetida hasta conectar.
+- [x] Tests: approval, wrong code, expiry after 5 minutes, 5 requests, 10 errors per minute, repeated delivery until the connection.
 
-### 2. Canal autenticado
+### 2. Authenticated channel
 
-- [x] `GET /tv/ws`: `challenge`, `auth` con HMAC-SHA256 de `nonce:screen`, `welcome` con token de sesión.
-- [x] Una conexión por pantalla. La nueva sustituye a la anterior.
-- [x] Pruebas: prueba incorrecta, pantalla desconocida, API incompatible, sustitución.
+- [x] `GET /tv/ws`: `challenge`, `auth` with HMAC-SHA256 of `nonce:screen`, `welcome` with a session token.
+- [x] One connection for each screen. A new one replaces the previous one.
+- [x] Tests: wrong proof, unknown screen, incompatible API, replacement.
 
-### 3. Reproducción
+### 3. Playback
 
 - [x] `Router.discover/state/show/stop/timezone/local_ip/api`.
-- [x] `show` con imagen actual y siguiente. `countdown` con la ruta HLS. `stop`.
-- [x] `GET /tv/image/{id}/{quality}` limitado a la sesión actual de esa pantalla.
-- [x] Pruebas: TV y Cast con la misma playlist, confirmación, reconexión inmediata, contenido desconocido tras reiniciar, imagen ajena denegada.
+- [x] `show` with the current and next picture. `countdown` with the HLS route. `stop`.
+- [x] `GET /tv/image/{id}/{quality}` limited to the current session of that screen.
+- [x] Tests: TV and Cast with the same playlist, confirmation, immediate reconnection, unknown content after a restart, denied picture of another session.
 
-### 4. Control local y revocación
+### 4. Local control and revocation
 
-- [x] `command` limitado a `play`, `pause`, `resume`, `next`, `previous`, `stop`, `auto`, siempre sobre la propia pantalla.
-- [x] `status` cuando cambia algo. Sin playlists si el control está desactivado.
-- [x] Quitar la pantalla envía `revoked`, cierra la conexión y borra el secreto.
-- [x] Pruebas: destino ajeno ignorado, acción prohibida, control desactivado, revocación.
+- [x] `command` limited to `play`, `pause`, `resume`, `next`, `previous`, `stop`, `auto`, always on its own screen.
+- [x] `status` when something changes. No playlists when control is off.
+- [x] Removing the screen sends `revoked`, closes the connection and deletes the secret.
+- [x] Tests: ignored foreign target, forbidden action, control off, revocation.
 
-### 5. Arranque real
+### 5. Real startup
 
-- [x] `main()` crea `HomeAssistant`, `TvHub` y `Router`.
-- [x] Prueba de extremo a extremo con sockets reales y la prueba de Core en Docker.
+- [x] `main()` creates `HomeAssistant`, `TvHub` and `Router`.
+- [x] End-to-end test with real sockets, and the Core test in Docker.
 
-## Verificación
+## Verification
 
 ```sh
 CHROME_CHANNEL=chrome pytest -q

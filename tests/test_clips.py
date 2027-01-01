@@ -254,13 +254,13 @@ async def test_panel_uploads_in_pieces(cinema, samples):  # noqa: F811
     async def post(path, body):
         return await cinema.panel.post(path, headers=HEAD, data=body)
 
-    r = await post("/media", json.dumps(dict(name="Uno", size=len(data))))
+    r = await post("/media", json.dumps(dict(name="Lobby", size=len(data))))
     ticket = (await r.json())["id"]
     assert (await cinema.panel.post(f"/media/{ticket}?offset=0")).status == 403
     assert (await post(f"/media/{ticket}?offset=0", data)).status == 200
     r = await post(f"/media/{ticket}/finish", b"")
     images = (await r.json())["images"]
-    i = next(k for k, v in images.items() if v["name"] == "Uno")
+    i = next(k for k, v in images.items() if v["name"] == "Lobby")
     assert images[i]["video"]["pending"]
     assert (await cinema.panel.get(f"/video/{i}")).status == 404
     await settle(cinema.studio)

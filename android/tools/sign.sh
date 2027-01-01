@@ -8,22 +8,22 @@ store="${HASSCAST_KEYSTORE:-$HOME/.android/hasscast-upload.jks}"
 
 if [ ! -f keystore.properties ]; then
   if [ -f "$store" ]; then
-    echo "La clave ya existe en $store. Escribe su contraseña."
+    echo "The key already exists in $store. Enter its password."
   else
-    echo "Elige una contraseña para la clave de subida, de 8 caracteres o más, y guárdala en tu gestor."
+    echo "Choose a password for the upload key, 8 characters or more, and keep it in your password manager."
   fi
-  read -rsp "Contraseña: " KEY_PASSWORD; echo
+  read -rsp "Password: " KEY_PASSWORD; echo
   if [ ! -f "$store" ]; then
-    read -rsp "Repite la contraseña: " again; echo
-    [ "$KEY_PASSWORD" = "$again" ] || { echo "Las contraseñas no coinciden."; exit 1; }
-    [ "${#KEY_PASSWORD}" -ge 8 ] || { echo "Usa 8 caracteres o más."; exit 1; }
+    read -rsp "Repeat the password: " again; echo
+    [ "$KEY_PASSWORD" = "$again" ] || { echo "The passwords do not match."; exit 1; }
+    [ "${#KEY_PASSWORD}" -ge 8 ] || { echo "Use 8 characters or more."; exit 1; }
   fi
   [[ "$KEY_PASSWORD" =~ ^[[:graph:]]+$ && "$KEY_PASSWORD" != *\\* ]] ||
-    { echo "Usa letras, números y símbolos, sin espacios ni barra invertida."; exit 1; }
+    { echo "Use letters, numbers and symbols, without spaces or backslashes."; exit 1; }
   export KEY_PASSWORD
   if [ -f "$store" ]; then
     "$JAVA_HOME/bin/keytool" -list -keystore "$store" -storepass:env KEY_PASSWORD -alias upload >/dev/null ||
-      { echo "La contraseña no abre la clave."; exit 1; }
+      { echo "The password does not open the key."; exit 1; }
   else
     mkdir -p "$(dirname "$store")"
     "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$store" -storetype PKCS12 -alias upload \
@@ -40,6 +40,6 @@ fi
 
 ./gradlew --quiet bundleRelease
 bundle=app/build/outputs/bundle/release/app-release.aab
-"$JAVA_HOME/bin/jarsigner" -verify "$bundle" | grep -q "jar verified" || { echo "El paquete no está firmado."; exit 1; }
-echo "Listo: $PWD/$bundle"
-echo "Guarda una copia de $store en un lugar seguro."
+"$JAVA_HOME/bin/jarsigner" -verify "$bundle" | grep -q "jar verified" || { echo "The bundle is not signed."; exit 1; }
+echo "Ready: $PWD/$bundle"
+echo "Keep a copy of $store in a safe place."

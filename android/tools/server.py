@@ -47,10 +47,10 @@ async def main():
     folder.mkdir(exist_ok=True)
     lib = Library(folder / "hasscast.db")
     if not lib.images:
-        for name, n in (("Montañas", 0), ("Mar", 1), ("Noche", 2)):
+        for name, n in (("Mountains", 0), ("Sea", 1), ("Night", 2)):
             lib.upload(name, "", render((DEMO / f"{n}.jpg").read_bytes()))
         ids = list(lib.images)[::-1]
-        for name, items in (("Bienvenida", ids), ("Noche", ids[1:])):
+        for name, items in (("Welcome", ids), ("Night", ids[1:])):
             lib.playlist(dict(name=name, duration=8, items=[dict(id=i) for i in items]))
     tv = TvHub(lib, House())
     engine = Engine(lib, tv)
