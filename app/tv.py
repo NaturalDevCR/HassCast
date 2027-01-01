@@ -181,6 +181,7 @@ class TvHub:
             and "original" not in names
             and self.lib.config["screens"][screen]["quality"] == "uhd"
             and decoders.get(best["codec"], 0) >= best["height"]
+            and (decoders.get("hdr") or not self.lib.videos[image]["hdr"])
         ):
             names.insert(0, "original")
         rev = self.lib.images[image]["rev"]
@@ -195,7 +196,8 @@ class TvHub:
             duration = session.clips[item["id"]]
             loop = session.loops(pos)
             # Orders take an instant to travel. Do not skip the beginning for that.
-            at = 0 if elapsed < 1 else elapsed
+            at = elapsed - session.entrance
+            at = 0 if at < 1 else at
             row["video"] = dict(
                 sources=sources,
                 position=round(at % duration if loop else min(at, duration), 2),
@@ -215,12 +217,12 @@ class TvHub:
         if not session:
             raise ValueError("La presentación ya terminó.")
         now = self.engine.monotonic()
-        pos, _, left = session.current(now)
+        pos = session.current(now)[0]
         upcoming = session.upcoming(now)
         await link.send(
             type="show",
             content=url,
-            image=self.element(screen, session, pos, session.lengths[pos] - left),
+            image=self.element(screen, session, pos, session.shown(now)),
             next=None if upcoming is None else self.element(screen, session, upcoming),
             transition=session.playlist.get("transition", TRANSITION),
         )

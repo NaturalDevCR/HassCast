@@ -14,7 +14,14 @@ from test_tv import PROTOCOL, expect, house, until  # noqa: F401
 
 def timeline(items, now=0, **playlist):
     clips = {"v": 2.5, "w": 4.0}
-    playlist = {"duration": 10, "shuffle": False, "items": items, **playlist}
+    cut = {"type": "cut", "duration": 800}
+    playlist = {
+        "duration": 10,
+        "shuffle": False,
+        "items": items,
+        "transition": cut,
+        **playlist,
+    }
     return Timeline(playlist, now, clips=clips)
 
 
@@ -29,6 +36,12 @@ def test_videos_use_their_own_length():
     assert t.lengths == [2.5 + MARGIN, 10, 9]
     assert [t.loops(k) for k in range(3)] == [False, False, True]
     assert t.current(3) == (1, "a", 10) and t.current(22) == (0, "v", 3)
+
+
+def test_a_video_waits_for_its_transition():
+    fade = {"type": "fade", "duration": 1500}
+    items = [{"id": "v", "duration": None}, {"id": "a", "duration": None}]
+    assert timeline(items, transition=fade).lengths == [2.5 + 1.5 + MARGIN, 10]
 
 
 def test_a_single_video_loops_without_orders():
@@ -128,12 +141,12 @@ async def test_mixed_playlist_reaches_the_television(cinema):
     )
     await until(lambda: e.snapshot()["status"][screen]["confirmed"])
     # The same video comes twice, so it must play twice.
-    cinema.now[0] += video["duration"] + MARGIN + 0.01
+    cinema.now[0] += video["duration"] + 0.8 + MARGIN + 0.01
     await e.tick(screen)
     second = await expect(ws, "show")
     assert second["image"]["id"] == i and second["content"] != first["content"]
     assert "video" not in second["next"]
-    cinema.now[0] += video["duration"] + MARGIN + 10
+    cinema.now[0] += video["duration"] + 0.8 + MARGIN + 10
     await e.tick(screen)
     last = (await expect(ws, "show"))["image"]["video"]
     assert last["loop"] and not last["sound"]
@@ -147,7 +160,7 @@ async def test_reconnection_enters_at_the_present(cinema):
     screen, secret = await cinema.pair()
     await e.control(dict(command="play", targets=[screen], playlist=pid))
     length = e.lib.images[i]["video"]["duration"]
-    cinema.now[0] += 10 * length + 1.5
+    cinema.now[0] += 10 * length + 1.5 + 0.8
     ws = await cinema.connect(screen, secret, video={})
     await expect(ws, "welcome")
     await e.tick(screen)
@@ -170,9 +183,10 @@ async def test_each_television_gets_what_it_can_play(cinema):
         return [s.split("/")[-1].split("?")[0] for s in found]
 
     both = ["original", "compatible"]
-    assert await sources({"hevc10": 2160}, "uhd") == both
-    assert await sources({"hevc10": 2160}, "hd") == both[1:]
-    assert await sources({"hevc": 2160, "hevc10": 1080}, "uhd") == both[1:]
+    assert await sources({"hevc10": 2160, "hdr": 1}, "uhd") == both
+    assert await sources({"hevc10": 2160}, "uhd") == both[1:]
+    assert await sources({"hevc10": 2160, "hdr": 1}, "hd") == both[1:]
+    assert await sources({"hevc": 2160, "hevc10": 1080, "hdr": 1}, "uhd") == both[1:]
     assert await sources(None, "uhd") == both[1:]
     assert e.snapshot()["devices"][list(e.devices)[-1]]["video"] is False
 

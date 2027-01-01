@@ -44,6 +44,7 @@ class LiveSource(
     private val credential: Credential,
     /** Home Assistant may have a new address. Ask after repeated failures. */
     private val find: suspend () -> List<String> = { emptyList() },
+    private val decoders: Map<String, Int> = emptyMap(),
     private val unit: Duration = 1.seconds,
 ) : Source {
     @Volatile
@@ -106,7 +107,9 @@ class LiveSource(
                     val state = report()
                     val proof = proof(credential.secret, message.nonce, credential.screen)
                     webSocket.send(
-                        encode(ClientMessage.Auth(API, credential.screen, proof, state.state, state.content)),
+                        encode(
+                            ClientMessage.Auth(API, credential.screen, proof, state.state, state.content, decoders),
+                        ),
                     )
                 }
             }

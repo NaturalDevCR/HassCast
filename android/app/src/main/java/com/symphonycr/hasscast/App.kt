@@ -24,6 +24,8 @@ class App : Application(), SingletonImageLoader.Factory {
 
     val store by lazy { Store(this) }
 
+    val decoders by lazy { decoders(this) }
+
     override fun newImageLoader(context: Context) = ImageLoader.Builder(context)
         .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
         .build()

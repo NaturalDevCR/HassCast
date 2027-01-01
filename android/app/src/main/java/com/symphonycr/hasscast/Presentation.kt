@@ -22,6 +22,8 @@ data class Presentation(
     val shown: Shown = Shown.Waiting,
     /** Only the shared countdown pauses locally. The server cannot pause it. */
     val frozen: Boolean = false,
+    /** The video cannot play. Its picture stays on screen. */
+    val problem: Boolean = false,
     val status: ServerMessage.Status? = null,
 ) {
     val content
@@ -41,16 +43,18 @@ data class Presentation(
             stage = Stage.Slide(message.content, message.image, message.next, message.transition),
             shown = Shown.Waiting,
             frozen = false,
+            problem = false,
         )
 
         is ServerMessage.Countdown -> copy(
             stage = Stage.Live(message.content, message.path),
             shown = Shown.Waiting,
             frozen = false,
+            problem = false,
         )
 
         ServerMessage.Stop, ServerMessage.Revoked ->
-            copy(stage = Stage.Blank, shown = Shown.Waiting, frozen = false)
+            copy(stage = Stage.Blank, shown = Shown.Waiting, frozen = false, problem = false)
 
         is ServerMessage.Status -> copy(status = message)
         else -> this
@@ -60,11 +64,14 @@ data class Presentation(
     fun drawn(content: String, ok: Boolean) =
         if (content != this.content) this else copy(shown = if (ok) Shown.Visible else Shown.Failed)
 
+    fun troubled(content: String, problem: Boolean) =
+        if (content != this.content) this else copy(problem = problem)
+
     /** Null while a new picture loads, because the previous one is still on screen. */
     fun report() = when {
         stage == Stage.Blank -> ClientMessage.State("idle", "")
         shown == Shown.Waiting -> null
         shown == Shown.Failed -> ClientMessage.State("error", content)
-        else -> ClientMessage.State(if (stage is Stage.Live && frozen) "paused" else "playing", content)
+        else -> ClientMessage.State(if (stage is Stage.Live && frozen) "paused" else "playing", content, problem)
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -50,12 +51,27 @@ import coil3.size.Precision
 import coil3.toBitmap
 import com.symphonycr.hasscast.Picture
 import com.symphonycr.hasscast.Stage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-/** Draws the picture over the previous one, so the screen never goes black. */
+/**
+ * Draws the picture over the previous one, so the screen never goes black.
+ * The picture of a video is its first frame, which disappears when the video moves below.
+ */
+@OptIn(UnstableApi::class)
 @Composable
-fun Slides(slide: Stage.Slide, base: String, session: String, onDrawn: (String, Boolean) -> Unit) {
+fun Slides(
+    slide: Stage.Slide,
+    base: String,
+    session: String,
+    paused: Boolean,
+    onDrawn: (String, Boolean) -> Unit,
+    onTrouble: (String, Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val window = LocalWindowInfo.current.containerSize
     val loader = remember { SingletonImageLoader.get(context) }
@@ -64,37 +80,73 @@ fun Slides(slide: Stage.Slide, base: String, session: String, onDrawn: (String, 
     val fade = remember { Animatable(1f) }
     val address by rememberUpdatedState(base to session)
     val report by rememberUpdatedState(onDrawn)
+    val complain by rememberUpdatedState(onTrouble)
+    var reel by remember { mutableStateOf<Reel?>(null) }
+    var rolling by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { reel?.release() }
+    }
+    LifecycleStartEffect(paused, reel) {
+        reel?.paused = paused
+        onStopOrDispose { reel?.paused = true }
+    }
 
     fun request(picture: Picture) = request(context, picture, address.first, address.second)
         .size(window.width.coerceAtLeast(1), window.height.coerceAtLeast(1))
         .build()
 
     LaunchedEffect(slide.content) {
-        var bitmap: ImageBitmap? = null
+        val video = slide.image.video
+        // An empty picture is black.
+        var bitmap = if (slide.image.path.isEmpty()) ImageBitmap(1, 1) else null
         for (attempt in 0..2) {
+            if (bitmap != null) break
             if (attempt > 0) delay(1000)
             val result = loader.execute(request(slide.image))
             bitmap = (result as? SuccessResult)?.image?.toBitmap()?.asImageBitmap()
-            if (bitmap != null) break
         }
+        if (video != null && bitmap == null) bitmap = ImageBitmap(1, 1)
         if (bitmap == null) {
             report(slide.content, false)
             return@LaunchedEffect
         }
-        below = above
-        fade.snapTo(if (below == null) 1f else 0f)
+        reel?.freeze()
+        // The last frame of a video stays below by itself.
+        val covering = rolling && reel?.visible == true
+        below = above.takeIf { !covering }
+        fade.snapTo(if (above == null) 1f else 0f)
         above = bitmap
+        rolling = false
         report(slide.content, true)
-        slide.next?.let { loader.enqueue(request(it)) }
+        slide.next?.takeIf { it.path.isNotEmpty() }?.let { loader.enqueue(request(it)) }
         fade.animateTo(1f, tween(if (slide.transition.type == "cut") 0 else slide.transition.duration))
         below = null
+        reel?.clear()
+        val coming = slide.next?.video
+        if (video == null && coming == null) return@LaunchedEffect
+        val current = reel ?: Reel(
+            context,
+            withContext(Dispatchers.IO) { Reel.cache(context) },
+        ) { address }.also { reel = it }
+        if (video == null) {
+            coming?.let { current.warm(it) }
+            return@LaunchedEffect
+        }
+        rolling = true
+        launch {
+            snapshotFlow { current.visible }.first { it }
+            coming?.let { current.warm(it) }
+        }
+        current.play(video) { complain(slide.content, it) }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
         val type = slide.transition.type
+        reel?.Surface()
         below?.let { old ->
             Layer(old, Modifier.graphicsLayer { if (type == "slide") translationX = -fade.value * size.width })
         }
-        above?.let { Layer(it, Modifier.enter(type) { fade.value }) }
+        if (!rolling || reel?.visible != true) above?.let { Layer(it, Modifier.enter(type) { fade.value }) }
     }
 }
 

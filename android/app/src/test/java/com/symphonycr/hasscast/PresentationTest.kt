@@ -22,6 +22,16 @@ class PresentationTest {
     }
 
     @Test
+    fun videoTroubleIsReportedUntilTheNextElement() {
+        val p = Presentation().receive(ServerMessage.Show("one", a, b)).drawn("one", true)
+        assertEquals(p, p.troubled("old", true))
+        val bad = p.troubled("one", true)
+        assertEquals(ClientMessage.State("playing", "one", true), bad.report())
+        assertEquals(p, bad.troubled("one", false))
+        assertFalse(bad.receive(ServerMessage.Show("two", b, a)).problem)
+    }
+
+    @Test
     fun serverPauseKeepsThePictureAndAllowsAmbientMode() {
         val p = Presentation().receive(ServerMessage.Show("one", a, b)).drawn("one", true)
         assertTrue(p.active)

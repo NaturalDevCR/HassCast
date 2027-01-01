@@ -77,7 +77,7 @@ fun Player(model: Model, ui: Ui) {
     ) {
         when (val stage = now.stage) {
             Stage.Blank -> Idle(ui)
-            is Stage.Slide -> Slides(stage, ui.base, ui.session, model::drawn)
+            is Stage.Slide -> Slides(stage, ui.base, ui.session, now.paused, model::drawn, model::troubled)
             is Stage.Live -> Countdown(stage, ui.base, ui.clock, now.frozen, model::drawn)
         }
         if (panel == Panel.None && now.stage != Stage.Blank) Hints(ui)

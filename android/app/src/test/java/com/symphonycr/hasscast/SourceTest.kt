@@ -57,7 +57,7 @@ class SourceTest {
     private val welcome = """{"type":"welcome","session":"s1","name":"Sala"}"""
 
     private fun source(base: String = base(), find: suspend () -> List<String> = { emptyList() }) =
-        LiveSource(client, Credential(base, "tv:1", "secret"), find, 1.milliseconds)
+        LiveSource(client, Credential(base, "tv:1", "secret"), find, unit = 1.milliseconds)
 
     @Test
     fun addresses() {

@@ -15,8 +15,22 @@ data class ApiRange(val min: Int, val max: Int) {
     val supported get() = API in min..max
 }
 
+/** Without a path, the screen stays black until the video starts. */
 @Serializable
-data class Picture(val id: String, val revision: String, val path: String)
+data class Picture(val id: String, val revision: String, val path: String, val video: Video? = null)
+
+/** Sources come in order of preference. The first one that plays is used. */
+@Serializable
+data class Video(
+    val sources: List<String>,
+    val position: Double = 0.0,
+    val duration: Double? = null,
+    val loop: Boolean = false,
+    val sound: Boolean = false,
+    /** A stream that never ends. It always starts at the present. */
+    val live: Boolean = false,
+    val mime: String? = null,
+)
 
 /** The type stays as text, so a newer server cannot break this version. */
 @Serializable
@@ -87,11 +101,12 @@ sealed interface ClientMessage {
         val proof: String,
         val state: String,
         val content: String,
+        val video: Map<String, Int>,
     ) : ClientMessage
 
     @Serializable
     @SerialName("state")
-    data class State(val state: String, val content: String) : ClientMessage
+    data class State(val state: String, val content: String, val problem: Boolean = false) : ClientMessage
 
     @Serializable
     @SerialName("command")

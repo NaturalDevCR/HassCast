@@ -19,8 +19,8 @@ android {
         applicationId = "com.symphonycr.hasscast"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -82,6 +82,7 @@ dependencies {
     implementation(libs.coil.okhttp)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.hls)
+    implementation(libs.media3.dash)
     implementation(libs.media3.compose)
 
     testImplementation(libs.junit)

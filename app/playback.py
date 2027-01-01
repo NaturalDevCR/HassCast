@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import ClientError
 from countdown import CELEBRATION, Live, target
 from house import Player, television
+from library import TRANSITION
 from monitor import ACTIONS, synchronization
 from schedule import Window, resolve
 
@@ -65,10 +66,25 @@ class Timeline:
         item = self.item(pos)
         if item["duration"] or item["id"] not in self.clips:
             return item["duration"] or self.playlist["duration"]
-        return self.clips[item["id"]] + (0 if self.loops(pos) else MARGIN)
+        return self.clips[item["id"]] + (
+            0 if self.loops(pos) else self.entrance + MARGIN
+        )
+
+    @property
+    def entrance(self):
+        """A video starts when its transition ends."""
+        transition = self.playlist.get("transition", TRANSITION)
+        return 0 if transition["type"] == "cut" else transition["duration"] / 1000
 
     def elapsed(self, now):
         return (self.paused if self.paused is not None else now) - self.epoch
+
+    def shown(self, now):
+        """Seconds since the current element appeared. A lone video never leaves."""
+        if self.repeat and len(self.order) == 1:
+            return self.elapsed(now)
+        pos, _, left = self.current(now)
+        return self.lengths[pos] - left
 
     def finished(self, now):
         return not self.repeat and self.elapsed(now) >= sum(self.lengths)

@@ -72,7 +72,7 @@ class Model(application: Application) : AndroidViewModel(application) {
         when (it) {
             Target.Setup -> search()
             is Target.Pairing -> pair(it.base)
-            is Target.Paired -> follow(LiveSource(app.http, it.credential, ::relocate), it.credential)
+            is Target.Paired -> follow(LiveSource(app.http, it.credential, ::relocate, app.decoders), it.credential)
             Target.Demo -> follow(
                 DemoSource(listOf(app.getString(R.string.demo_one), app.getString(R.string.demo_two))),
                 null,
@@ -92,6 +92,9 @@ class Model(application: Application) : AndroidViewModel(application) {
 
     fun drawn(content: String, ok: Boolean) =
         state.update { it.copy(presentation = it.presentation.drawn(content, ok)) }
+
+    fun troubled(content: String, problem: Boolean) =
+        state.update { it.copy(presentation = it.presentation.troubled(content, problem)) }
 
     private suspend fun search() = coroutineScope {
         launch {
