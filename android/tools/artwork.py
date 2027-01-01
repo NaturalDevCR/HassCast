@@ -1,4 +1,4 @@
-"""Draw the launcher banner and the demo pictures. Run from android/ with Pillow."""
+"""Draw the launcher banner, demo pictures and store graphics. Run from android/."""
 
 from math import sin
 from pathlib import Path
@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 RES = Path("app/src/main/res")
 DEMO = Path("app/src/main/assets/demo")
+STORE = Path("store")
 FONT = Path("../app/fonts/Montserrat.ttf")
 
 
@@ -102,9 +103,56 @@ def banner():
     return img.resize((320, 180), Image.Resampling.LANCZOS)
 
 
+def icon():
+    """The same drawing as drawable/mark.xml, cropped like a launcher icon."""
+    size, k = 512, 512 / 72 * 4
+    img = Image.new("RGB", (size * 4, size * 4), (11, 94, 150))
+    d = ImageDraw.Draw(img)
+
+    def at(*points):
+        return [((x - 18) * k, (y - 18) * k) for x, y in points]
+
+    d.rounded_rectangle(
+        at((26, 35), (82, 73))[0] + at((26, 35), (82, 73))[1], 7 * k, "white"
+    )
+    d.rounded_rectangle(
+        at((30, 39), (78, 69))[0] + at((30, 39), (78, 69))[1], 3 * k, (11, 94, 150)
+    )
+    d.ellipse(
+        at((59, 44.5), (69, 54.5))[0] + at((59, 44.5), (69, 54.5))[1], (255, 232, 158)
+    )
+    d.polygon(at((33, 66), (45.2, 49), (53, 60), (58.2, 54.5), (70, 66)), "white")
+    return img.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def poster(size, title, body):
+    w, h = size
+    img = scene(0, size)
+    shade = Image.linear_gradient("L").rotate(-90).resize(size)
+    img.paste(Image.new("RGB", size, (4, 32, 58)), mask=shade)
+    d = ImageDraw.Draw(img)
+    x = w * 0.07
+    for text, y, height, weight in ((title, 0.42, 0.17, 700), (body, 0.61, 0.065, 500)):
+        font = ImageFont.truetype(FONT, round(h * height))
+        font.set_variation_by_axes([weight])
+        d.text((x, h * y), text, "white", font, anchor="lm")
+    return img
+
+
 if __name__ == "__main__":
     for n in range(3):
         scene(n, (3840, 2160)).resize((1920, 1080), Image.Resampling.LANCZOS).save(
             DEMO / f"{n}.jpg", quality=88, optimize=True
         )
     banner().save(RES / "drawable-xhdpi/banner.png", optimize=True)
+    icon().save(STORE / "icon.png", optimize=True)
+    for lang, body in (
+        ("es", "Tus imágenes, en tus televisores"),
+        ("en", "Your pictures, on your TVs"),
+    ):
+        poster((1024, 500), "HassCast", body).save(
+            STORE / f"feature-{lang}.png", optimize=True
+        )
+        poster((1280, 720), "HassCast", body).save(
+            STORE / f"banner-{lang}.png", optimize=True
+        )
