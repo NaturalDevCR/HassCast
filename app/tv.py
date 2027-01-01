@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 from library import TRANSITION, uid
+from media import VOICES, direct, universal
 
 API = {"min": 1, "max": 1}
 COMMANDS = {"play", "pause", "resume", "next", "previous", "stop", "auto"}
@@ -166,13 +167,39 @@ class TvHub:
         return self.links[screen]
 
     def picture(self, screen, image):
-        rev = self.lib.images[image]["rev"]
+        asset = self.lib.asset(image)
+        rev = asset["rev"]
         quality = self.lib.config["screens"][screen]["quality"]
-        return dict(id=image, revision=rev, path=f"/tv/image/{image}/{quality}?v={rev}")
+        # A stream has no picture. The television stays black until it starts.
+        path = "" if "stream" in asset else f"/tv/image/{image}/{quality}?v={rev}"
+        return dict(id=image, revision=rev, path=path)
+
+    @staticmethod
+    def safe(info):
+        """Whether televisions open this file without a copy."""
+        return direct(info) and info["duration"] > 0 and info["track"] in VOICES
+
+    def plays(self, screen, info):
+        link = self.links.get(screen)
+        if link and link.video is None:
+            # Before 1.1.0 the app only shows the first picture.
+            return True
+        if not self.safe(info):
+            return False
+        if universal(info):
+            return True
+        decoders = link.video if link else {}
+        codec = info["codec"] + ("10" if info["depth"] > 8 else "")
+        uhd = self.lib.config["screens"][screen]["quality"] == "uhd"
+        return (
+            decoders.get(codec, 0) >= info["height"]
+            and (uhd or info["height"] <= 1080)
+            and bool(decoders.get("hdr") or not info["hdr"])
+        )
 
     def sources(self, screen, image):
         """Versions in order of preference. The television tries them in turn."""
-        variants = self.lib.videos.get(image, {}).get("variants", {})
+        variants = self.lib.media(image).get("variants", {})
         best = variants.get("original")
         names = [n for n in ("compatible", "original") if n in variants][:1]
         decoders = self.links[screen].video or {}
@@ -181,16 +208,26 @@ class TvHub:
             and "original" not in names
             and self.lib.config["screens"][screen]["quality"] == "uhd"
             and decoders.get(best["codec"], 0) >= best["height"]
-            and (decoders.get("hdr") or not self.lib.videos[image]["hdr"])
+            and (decoders.get("hdr") or not self.lib.media(image)["hdr"])
         ):
             names.insert(0, "original")
-        rev = self.lib.images[image]["rev"]
+        rev = self.lib.asset(image)["rev"]
         return [f"/tv/video/{image}/{n}?v={rev}" for n in names]
 
     def element(self, screen, session, pos, elapsed=0):
         """A picture, with its video when it has one. Version 1.0.0 shows the picture."""
         item = session.item(pos)
         row = self.picture(screen, item["id"])
+        stream = self.lib.asset(item["id"]).get("stream")
+        if stream:
+            row["video"] = dict(
+                sources=[stream["url"]],
+                mime=stream["mime"],
+                live=True,
+                loop=session.repeat,
+                sound=item["sound"],
+            )
+            return row
         sources = self.sources(screen, item["id"])
         if sources:
             duration = session.clips[item["id"]]
@@ -294,6 +331,10 @@ class TvHub:
         ):
             # It may come from the television's own cache.
             self.engine.fetched(ticket)
+            if not link.problem:
+                ticket.trouble = None
+            elif ticket.trouble is None:
+                ticket.trouble = self.engine.monotonic()
             if link.problem and not ticket.problem:
                 ticket.problem = True
                 self.engine.event(
@@ -465,14 +506,14 @@ class TvHub:
             not session
             or session.playlist.get("live")
             or all(item["id"] != i for item in session.playlist["items"])
-            or self.lib.images.get(i, {}).get("rev") != request.query.get("v")
+            or self.lib.asset(i).get("rev") != request.query.get("v")
         ):
             raise web.HTTPNotFound()
         return i
 
     async def video(self, request):
         i = self.viewer(request)
-        variants = self.lib.videos.get(i, {}).get("variants", {})
+        variants = self.lib.media(i).get("variants", {})
         if request.match_info["variant"] not in variants:
             raise web.HTTPNotFound()
         file = variants[request.match_info["variant"]]["file"]

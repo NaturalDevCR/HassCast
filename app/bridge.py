@@ -44,6 +44,32 @@ async def announce(player, key):
             await asyncio.sleep(30)
 
 
+def playing(engine, e, status):
+    """What a media player of Home Assistant shows about a screen."""
+    session = engine.sessions.get(e)
+    if not session or status["countdown"]:
+        return {}
+    now = engine.monotonic()
+    pos, item, _ = session.current(now)
+    asset = engine.lib.asset(item)
+    row = dict(
+        title=asset.get("name", ""),
+        content=asset.get("uri") or f"hasscast/item/{item}",
+        kind="video" if "video" in asset or "stream" in asset else "image",
+    )
+    duration = session.clips.get(item)
+    if duration:
+        at = max(0, session.shown(now) - session.entrance)
+        at = at % duration if session.loops(pos) else min(at, duration)
+        row["duration"] = round(duration)
+        # A fixed instant, so Home Assistant does not record every second.
+        if session.paused is None:
+            row["started"] = round(engine.clock() - at)
+        else:
+            row["position"] = round(at)
+    return row
+
+
 def summary(engine):
     data = engine.snapshot()
     screens = {e: s for e, s in data["screens"].items() if television(e)}
@@ -53,16 +79,20 @@ def summary(engine):
         "holds": data["holds"],
         "screens": screens,
         "kinds": dict.fromkeys(screens, "tv"),
-        "status": {e: data["status"][e] for e in screens},
+        "status": {
+            e: {**data["status"][e], **playing(engine, e, data["status"][e])}
+            for e in screens
+        },
         "cast": {
             e: data["devices"].get(e, {}).get("state", "unavailable") for e in screens
         },
         "lists": {i: p["name"] for i, p in data["lists"].items()},
         "images": {i: r["name"] for i, r in data["images"].items()},
+        "videos": [i for i, r in data["images"].items() if "video" in r],
     }
 
 
-def integration(engine, mutex, key):
+def integration(engine, mutex, key, outside=None):
     @web.middleware
     async def auth(request, handler):
         provided = request.headers.get("Authorization", "").encode()
@@ -80,6 +110,10 @@ def integration(engine, mutex, key):
 
     async def post(request):
         d = await request.json()
+        if d["command"] == "media":
+            # Preparing may take long and must not block the other commands.
+            await outside.send(d)
+            return await get_state(request)
         async with mutex:
             if d["command"] == "automatic":
                 engine.set_automatic(d["enabled"])
@@ -89,6 +123,17 @@ def integration(engine, mutex, key):
                 raise ValueError("Acción desconocida.")
             return await get_state(request)
 
+    async def store(request):
+        i = await outside.store(await request.json())
+        ready = engine.lib.images[i].get("video", {"ready": True})["ready"]
+        return web.json_response({"id": i, "ready": ready})
+
     app = web.Application(middlewares=[auth], client_max_size=65536)
-    app.add_routes([web.get("/state", get_state), web.post("/control", post)])
+    app.add_routes(
+        [
+            web.get("/state", get_state),
+            web.post("/control", post),
+            web.post("/library", store),
+        ]
+    )
     return app

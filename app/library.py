@@ -87,6 +87,8 @@ class Library:
         self.folder = Path(path).parent / "media"
         self.videos = {}
         self.progress = {}
+        # Content from Home Assistant that the library does not keep.
+        self.sent = {}
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS images(
             id TEXT PRIMARY KEY, name TEXT, category TEXT, revision TEXT,
@@ -143,7 +145,7 @@ class Library:
             self.videos[i] = {} if missing else info
             # The panel never learns the names of the files.
             self.images[i]["video"] = dict(
-                {k: v for k, v in info.items() if k != "variants"},
+                {k: v for k, v in info.items() if k not in ("variants", "join")},
                 ready=bool(files),
                 missing=missing,
                 pending=bool(source),
@@ -207,6 +209,17 @@ class Library:
 
     # Videos share the identity, name and pictures of an image.
 
+    def asset(self, i):
+        return self.images.get(i) or self.sent.get(i) or {}
+
+    def media(self, i):
+        """Files and details of a video, wherever it comes from."""
+        return self.videos.get(i) or self.sent.get(i, {}).get("media", {})
+
+    def append(self, pid, i):
+        p = self.config["lists"][pid]
+        self.playlist({**p, "id": pid, "items": [*p["items"], dict(id=i)]})
+
     def advance(self, i, percent):
         self.progress[i] = percent
         if i in self.images:
@@ -224,7 +237,7 @@ class Library:
             "SELECT id,source FROM videos WHERE source!='' ORDER BY rowid LIMIT 1"
         ).fetchone()
 
-    def queue_video(self, name, category, files, source, replace=""):
+    def queue_video(self, name, category, files, source, replace="", join=""):
         if replace:
             if "video" not in self.images.get(replace, {}):
                 raise ValueError("Reemplaza un vídeo por otro vídeo.")
@@ -235,15 +248,17 @@ class Library:
             i = self.upload(name, category, files)
         with self.db:
             self.db.execute(
-                "INSERT INTO videos VALUES (?,'{}',?,'') "
+                "INSERT INTO videos VALUES (?,?,?,'') "
                 "ON CONFLICT(id) DO UPDATE SET source=excluded.source,error=''",
-                (i, source),
+                (i, json.dumps(dict(join=join) if join else {}), source),
             )
         self.progress.pop(i, None)
         self.reload()
         return i
 
     def finish_video(self, i, files, info):
+        """Return the playlist that was waiting for this video."""
+        row = self.db.execute("SELECT info FROM videos WHERE id=?", (i,)).fetchone()
         with self.db:
             self.db.execute(
                 "UPDATE videos SET info=?,source='',error='' WHERE id=?",
@@ -251,6 +266,7 @@ class Library:
             )
         self.progress.pop(i, None)
         self.upload("", "", files, i, video=True)
+        return json.loads(row[0]).get("join")
 
     def fail_video(self, i, error):
         with self.db:
@@ -272,6 +288,9 @@ class Library:
     def file(self, i, kind):
         if kind not in ("hd", "uhd", "thumb"):
             raise ValueError("Resolución desconocida.")
+        if i in self.sent:
+            files = self.sent[i].get("files")
+            return files[("uhd", "hd", "thumb").index(kind)] if files else None
         row = self.db.execute(f"SELECT {kind} FROM images WHERE id=?", (i,)).fetchone()
         return row[0] if row else None
 

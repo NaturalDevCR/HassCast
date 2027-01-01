@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import random
 import secrets
 import time
@@ -20,6 +21,8 @@ from schedule import Window, resolve
 
 # A television holds the last frame meanwhile, so a late start never cuts the end.
 MARGIN = 0.5
+# Seconds that a television may retry sent content before returning to its own.
+PATIENCE = 30
 TURNS = count()
 
 
@@ -146,6 +149,8 @@ class Ticket:
     requests: int = 0
     slot: tuple | None = None
     problem: bool = False
+    # When the television began to have trouble with a video.
+    trouble: float | None = None
 
     @property
     def expires(self):
@@ -172,6 +177,8 @@ class Engine:
         self.devices = {}
         self.sessions = {}
         self.temporary = {}
+        # Screens that wait for content that is being prepared.
+        self.preparing = {}
         self.tickets = {}
         self.last = {}
         self.errors = {}
@@ -184,7 +191,7 @@ class Engine:
     def clips(self, playlist):
         found = {}
         for x in playlist["items"]:
-            video = self.lib.images.get(x["id"], {}).get("video")
+            video = self.lib.asset(x["id"]).get("video")
             if video and video.get("duration"):
                 found[x["id"]] = video["duration"]
         return found
@@ -285,7 +292,7 @@ class Engine:
             return None
         t = self.sessions.get(e)
         playlist = t.playlist.get("name", "") if t else ""
-        image = self.lib.images.get(item, {}).get("name", "")
+        image = self.lib.asset(item).get("name", "")
         return self.history.record(
             self.clock(), e, screen["name"], kind, detail, playlist, image
         )
@@ -360,7 +367,7 @@ class Engine:
                     )
                     or (
                         not ticket.live
-                        and ticket.revision == self.lib.images.get(item, {}).get("rev")
+                        and ticket.revision == self.lib.asset(item).get("rev")
                     )
                 )
             )
@@ -381,6 +388,7 @@ class Engine:
                 else "stopped",
                 image=item,
                 temporary=e in self.temporary,
+                preparing=e in self.preparing,
                 countdown=bool(session and session.playlist.get("live")),
                 checked=self.observed.get(e),
                 last_error=self.history.last_error(e),
@@ -403,6 +411,11 @@ class Engine:
             history_version=self.history.version,
             **self.lib.config,
             images=self.lib.images,
+            # Never the address it came from, which could contain keys.
+            sent={
+                i: dict(name=r["name"], rev=r["rev"], picture=bool(r.get("files")))
+                for i, r in self.lib.sent.items()
+            },
             televisions={e: t["model"] for e, t in self.lib.televisions.items()},
             status=status,
             base=self.base,
@@ -464,10 +477,65 @@ class Engine:
             raise ValueError("No se pudo verificar la zona horaria de Home Assistant.")
         self.lib.save(automatic=enabled)
 
-    def begin_temporary(self, e, now, duration, live_event, image=None):
+    def assets(self):
+        """Identifiers of everything that the screens show or will show again."""
+        previous = [t[1] for t in self.temporary.values() if t[1]]
+        return {
+            x["id"]
+            for s in [*self.sessions.values(), *previous]
+            for x in s.playlist["items"]
+        }
+
+    def reachable(self, targets):
+        """Screens that can start something new."""
+        targets = list(dict.fromkeys(targets))
+        if not targets or any(
+            e not in self.lib.config["screens"] or not television(e) for e in targets
+        ):
+            raise ValueError("Selecciona una pantalla configurada.")
+        if not self.base:
+            raise ValueError("Configura la IP local de Home Assistant.")
+        if any(e not in self.devices for e in targets):
+            raise ValueError("Actualiza la lista de dispositivos.")
+        return targets
+
+    async def present(self, targets, i, loop, duration, sound, transition):
+        """Show something at once on every screen. Then each returns to its own."""
+        now = self.monotonic()
+        asset = self.lib.asset(i)
+        clip = asset.get("video")
+        if not clip and "stream" not in asset:
+            duration = duration or 60
+        playlist = dict(
+            id=None,
+            name="Contenido enviado",
+            sent=True,
+            live=None,
+            shuffle=False,
+            repeat=loop,
+            duration=duration or math.inf,
+            transition=transition,
+            items=[dict(id=i, duration=None, sound=sound)],
+        )
+        for e in targets:
+            self.clear_retry(e)
+            self.retire_countdown(e)
+            session = self.timeline(playlist, now)
+            end = duration or math.inf
+            if clip and not loop:
+                end = min(end, session.lengths[0])
+            self.begin_temporary(e, now, end, session)
+            self.event(e, "command", ACTIONS["media"], i)
+        await asyncio.gather(*(self.tick(e) for e in targets))
+
+    def begin_temporary(self, e, now, duration, session):
         previous = self.temporary[e][1] if e in self.temporary else self.sessions.get(e)
         self.temporary[e] = (now + duration, previous)
-        self.sessions[e] = Timeline(
+        self.sessions[e] = session
+        self.last.pop(e, None)
+
+    def moment(self, now, duration, live_event, image=None):
+        return self.timeline(
             {
                 "id": None,
                 "shuffle": False,
@@ -485,7 +553,6 @@ class Engine:
             },
             now,
         )
-        self.last.pop(e, None)
 
     def retire_countdown(self, e):
         """Manual overrides must never be automatically reclaimed."""
@@ -519,9 +586,9 @@ class Engine:
         if current and current.playlist.get("live") == event:
             return
         self.clear_retry(e)
-        self.begin_temporary(
-            e, self.monotonic(), event["midnight"] + CELEBRATION - wall, event
-        )
+        now = self.monotonic()
+        duration = event["midnight"] + CELEBRATION - wall
+        self.begin_temporary(e, now, duration, self.moment(now, duration, event))
         self.sessions[e].playlist["scheduled"] = True
         self.event(e, "session", "Inicio programado de fin de año")
 
@@ -531,6 +598,10 @@ class Engine:
         screens = cfg["screens"].copy()
         lists = cfg["lists"]
         action = d["command"]
+        if action in ("play", "stop", "image", "countdown", "auto", "return"):
+            # The latest order wins over content that is still being prepared.
+            for e in targets:
+                self.preparing.pop(e, None)
         if not targets or any(e not in screens for e in targets):
             raise ValueError("Selecciona una pantalla configurada.")
         if any(not television(e) for e in targets):
@@ -639,13 +710,9 @@ class Engine:
             if action == "return":
                 self.temporary[e] = (now, self.temporary[e][1])
             elif action in ("image", "countdown"):
-                self.begin_temporary(
-                    e,
-                    now,
-                    duration,
-                    live_event,
-                    d.get("image") if action == "image" else None,
-                )
+                image = d.get("image") if action == "image" else None
+                session = self.moment(now, duration, live_event, image)
+                self.begin_temporary(e, now, duration, session)
             elif action == "play":
                 pid = screens[e]["playlist"]
                 session = self.timeline(
@@ -662,7 +729,17 @@ class Engine:
                 other.turn = next(TURNS)
                 self.sessions[e] = other
             elif action not in ("stop", "auto"):
-                self.sessions[e].move(action, now)
+                session = self.sessions[e]
+                if e in self.temporary and action != "pause":
+                    end, previous = self.temporary[e]
+                    if action == "next" and session.playlist.get("sent"):
+                        end = now
+                    elif action != "resume":
+                        end += session.elapsed(now)
+                    elif session.paused is not None:
+                        end += now - session.paused
+                    self.temporary[e] = (end, previous)
+                session.move(action, now)
         for e in targets:
             self.event(e, "command", ACTIONS[action])
         if action == "stop":
@@ -699,8 +776,20 @@ class Engine:
     async def reconcile(self, e, follow=False):
         if e in self.temporary:
             end, previous = self.temporary[e]
+            session = self.sessions.get(e)
+            ticket = self.tickets.get(self.last.get(e))
+            if (
+                session
+                and session.playlist.get("sent")
+                and ticket
+                and ticket.trouble
+                and self.monotonic() - ticket.trouble > PATIENCE
+            ):
+                self.event(e, "error", "El contenido enviado dejó de responder.")
+                end = 0
+            elif session and session.paused is not None:
+                return
             if self.monotonic() < end:
-                session = self.sessions.get(e)
                 live = session and session.playlist.get("live")
                 if not live or self.clock() < live["midnight"] + CELEBRATION:
                     return
@@ -807,7 +896,7 @@ class Engine:
                     previous.slot,
                 ) != (
                     item,
-                    self.lib.images[item]["rev"],
+                    self.lib.asset(item)["rev"],
                     self.lib.config["screens"][e]["quality"],
                     slot(pos),
                 )
@@ -889,7 +978,7 @@ class Engine:
                 revision = str(self.live.sequence)
                 quality = "live"
             else:
-                revision = self.lib.images[item]["rev"]
+                revision = self.lib.asset(item)["rev"]
                 quality = self.lib.config["screens"][e]["quality"]
             if (session.window or e in self.temporary) and (
                 e not in self.leases

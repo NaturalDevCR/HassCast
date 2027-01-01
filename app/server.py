@@ -8,6 +8,7 @@ from pathlib import Path
 
 import bridge
 import countdown
+import outside
 from aiohttp import ClientSession, ClientTimeout, web
 from house import HomeAssistant, private_host, television
 from library import Library, label, render
@@ -497,22 +498,26 @@ async def main():
     path = Path("/data")
     path.mkdir(exist_ok=True)
     lib = Library(path / "hasscast.db")
-    async with ClientSession(
-        headers={"Authorization": "Bearer " + os.environ["SUPERVISOR_TOKEN"]},
-        timeout=ClientTimeout(total=12),
-    ) as http:
+    async with (
+        ClientSession(
+            headers={"Authorization": "Bearer " + os.environ["SUPERVISOR_TOKEN"]},
+            timeout=ClientTimeout(total=12),
+        ) as http,
+        outside.session() as web_http,
+    ):
         house = HomeAssistant(http)
         tv = TvHub(lib, house)
         engine = Engine(lib, tv)
         runners = []
         mutex = asyncio.Lock()
         tv.attach(engine, mutex)
-        studio = Studio(lib, mutex, engine.current_event, engine.renew)
+        studio = Studio(lib, mutex, engine.current_event, engine.renew, engine.edited)
+        sender = outside.Outside(engine, tv, studio, mutex, web_http)
         key = secrets.token_urlsafe(32)
         for app, port in [
             (management(engine, mutex=mutex, tv=tv, studio=studio), 8099),
             (receiver(engine, tv), 8786),
-            (bridge.integration(engine, mutex, key), bridge.PORT),
+            (bridge.integration(engine, mutex, key, sender), bridge.PORT),
         ]:
             runner = web.AppRunner(app, access_log=None)
             await runner.setup()
@@ -529,6 +534,7 @@ async def main():
                     await asyncio.sleep(180)
                     await engine.discover()
         finally:
+            await sender.close()
             for runner in runners:
                 await runner.cleanup()
             lib.db.close()

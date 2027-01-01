@@ -116,7 +116,7 @@ class Reel(context: Context, cache: Cache, address: () -> Pair<String, String>) 
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !video.sound)
             .build()
-        player.repeatMode = if (video.loop && !video.live) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player.repeatMode = if (video.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         onFrame = {
             failures = 0
             trouble(false)

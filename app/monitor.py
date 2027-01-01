@@ -5,11 +5,12 @@ import sqlite3
 LIMIT = 20000
 ACTIONS = {
     "play": "Iniciar presentación",
-    "image": "Mostrar imagen temporal",
+    "image": "Mostrar contenido temporal",
+    "media": "Mostrar contenido enviado",
     "pause": "Pausar",
     "stop": "Detener",
-    "next": "Imagen siguiente",
-    "previous": "Imagen anterior",
+    "next": "Elemento siguiente",
+    "previous": "Elemento anterior",
     "sync": "Sincronizar",
     "resume": "Reanudar",
     "restart": "Reiniciar presentación",

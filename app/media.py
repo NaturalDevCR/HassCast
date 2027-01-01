@@ -24,6 +24,8 @@ PICTURES = set(".jpg .jpeg .png .webp .avif .heic .heif".split())
 # Playlists and scripts could point FFmpeg to other files. Only real containers open.
 CONTAINERS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegvideo,asf,gif"
 SAFE = ["-protocol_whitelist", "file,pipe", "-format_whitelist", CONTAINERS]
+# Every television decodes these sounds. An empty name is a silent video.
+VOICES = {"", "aac", "mp3", "opus", "vorbis", "flac"}
 DIRECT = {"h264", "hevc", "vp9", "av1"}
 INVALID = "Archivo no válido. Usa un vídeo MP4, MOV, MKV, WebM, AVI, MPEG o WMV."
 FULL = "No hay espacio suficiente en Home Assistant para este vídeo."
@@ -95,6 +97,7 @@ def parse(log):
         fps=float(fps[1]) if fps else 0,
         hdr=next((t for t in ("smpte2084", "arib-std-b67") if t in stream), ""),
         audio=": Audio: " in log,
+        track=(re.findall(r": Audio: (\w+)", log) or [""])[0],
         duration=int(hours) * 3600 + int(minutes) * 60 + float(secs),
     )
 
@@ -125,6 +128,36 @@ def universal(info):
         and info["height"] <= 1080
         and info["fps"] <= 60.5
     )
+
+
+TRACKS = ["-map", "0:V:0", "-map", "0:a:0?"]
+SOUND = ["-c:a", "aac", "-b:a", "192k", "-ac", "2"]
+
+
+def copying(info):
+    """Keep the picture as it is, in a container that starts at once."""
+    tag = ["-tag:v", "hvc1"] if info["codec"] == "hevc" else []
+    return ["-c:v", "copy", *tag, *SOUND]
+
+
+def encoding(info):
+    """A version that every Google TV plays."""
+    chain = [
+        "bwdif=mode=send_frame:deint=interlaced",
+        "scale=iw*sar:ih",
+        "scale='min(1920,iw)':'min(1080,ih)'"
+        ":force_original_aspect_ratio=decrease:force_divisible_by=2",
+        "setsar=1",
+        *([TONEMAP.format(info["hdr"])] if info["hdr"] else []),
+        "format=yuv420p",
+    ]
+    return [
+        *("-vf", ",".join(chain), "-fpsmax", "60"),
+        *("-c:v", "libx264", "-preset", "veryfast", "-crf", "20"),
+        *("-profile:v", "high", "-level:v", "4.2"),
+        *("-maxrate", "16M", "-bufsize", "32M", "-g", "60"),
+        *SOUND,
+    ]
 
 
 async def still(path, info, at):
@@ -179,7 +212,14 @@ class Upload:
 class Studio:
     """One conversion at a time, so Home Assistant keeps its resources."""
 
-    def __init__(self, lib, mutex=None, busy=lambda: False, done=lambda i: None):
+    def __init__(
+        self,
+        lib,
+        mutex=None,
+        busy=lambda: False,
+        done=lambda i: None,
+        joined=lambda pid: None,
+    ):
         self.lib = lib
         self.folder = lib.folder
         self.parts = self.folder / "parts"
@@ -187,6 +227,7 @@ class Studio:
         self.mutex = mutex or asyncio.Lock()
         self.busy = busy
         self.done = done
+        self.joined = joined
         self.uploads = {}
         self.making = set()
         self.wake = asyncio.Event()
@@ -315,17 +356,17 @@ class Studio:
             entries=rows[:500],
         )
 
-    async def import_local(self, path, category=""):
+    async def import_local(self, path, category="", name="", join=""):
         target = self.find(path)
         size = target.stat().st_size
         if size > LIMIT:
             raise ValueError("El archivo supera el máximo de 4 GB.")
         self.need(size)
-        return await self.ingest(target, target.stem, category)
+        return await self.ingest(target, name or target.stem, category, join=join)
 
     # Conversion
 
-    async def ingest(self, path, name, category="", replace=""):
+    async def ingest(self, path, name, category="", replace="", join=""):
         """The content decides the type. Pictures are ready at once."""
         if path.stat().st_size <= PICTURE:
             data = await asyncio.to_thread(path.read_bytes)
@@ -335,12 +376,15 @@ class Studio:
             if files:
                 async with self.mutex:
                     i = self.lib.upload(name, category, files, replace)
+                    if join:
+                        self.lib.append(join, i)
+                        self.joined(join)
                 self.discard(path)
                 return i
         info = await probe(path)
         files = await poster(path, info)
         async with self.mutex:
-            i = self.lib.queue_video(name, category, files, str(path), replace)
+            i = self.lib.queue_video(name, category, files, str(path), replace, join)
         self.wake.set()
         return i
 
@@ -421,37 +465,15 @@ class Studio:
         token = uid()
         self.making.add(token)
         plan = []
-        video = ["-map", "0:V:0", "-map", "0:a:0?"]
-        sound = ["-c:a", "aac", "-b:a", "192k", "-ac", "2"]
         if direct(info):
-            tag = ["-tag:v", "hvc1"] if info["codec"] == "hevc" else []
-            plan.append(("original", ["-c:v", "copy", *tag]))
+            plan.append(("original", copying(info)))
         if not universal(info):
-            chain = [
-                "bwdif=mode=send_frame:deint=interlaced",
-                "scale=iw*sar:ih",
-                "scale='min(1920,iw)':'min(1080,ih)'"
-                ":force_original_aspect_ratio=decrease:force_divisible_by=2",
-                "setsar=1",
-                *([TONEMAP.format(info["hdr"])] if info["hdr"] else []),
-                "format=yuv420p",
-            ]
-            plan.append(
-                (
-                    "compatible",
-                    [
-                        *("-vf", ",".join(chain), "-fpsmax", "60"),
-                        *("-c:v", "libx264", "-preset", "veryfast", "-crf", "20"),
-                        *("-profile:v", "high", "-level:v", "4.2"),
-                        *("-maxrate", "16M", "-bufsize", "32M", "-g", "60"),
-                    ],
-                )
-            )
+            plan.append(("compatible", encoding(info)))
         variants = {}
         try:
             for k, (kind, codec) in enumerate(plan):
                 target = self.folder / f"{token}-{kind}.mp4"
-                args = [*SAFE, "-i", str(source), *video, *codec, *sound]
+                args = [*SAFE, "-i", str(source), *TRACKS, *codec]
                 await self.encode(
                     args,
                     target,
@@ -501,10 +523,13 @@ class Studio:
                 self.lib.fail_video(i, text)
         else:
             async with self.mutex:
-                self.lib.finish_video(i, files, info)
+                join = self.lib.finish_video(i, files, info)
                 self.keep(info)
                 self.sweep()
                 self.done(i)
+                if join in self.lib.config["lists"]:
+                    self.lib.append(join, i)
+                    self.joined(join)
         self.discard(source)
 
     async def run(self):

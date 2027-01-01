@@ -5,10 +5,13 @@ For trying the Google TV app without Home Assistant. From android/:
     python tools/server.py [folder] [folder that acts as /media]
 
 The panel listens on http://127.0.0.1:8099 and the television port on 8786.
+The interface of the integration listens on 127.0.0.1:8100, with the key that is
+written to the folder.
 Inside the Android emulator, the address of this computer is 10.0.2.2.
 """
 
 import asyncio
+import secrets
 import socket
 import sys
 import tempfile
@@ -17,6 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "app"))
 
+import bridge  # noqa: E402
+import outside  # noqa: E402
 from aiohttp import web  # noqa: E402
 from library import Library, render  # noqa: E402
 from media import Studio  # noqa: E402
@@ -51,14 +56,19 @@ async def main():
     engine = Engine(lib, tv)
     mutex = asyncio.Lock()
     tv.attach(engine, mutex)
-    studio = Studio(lib, mutex, engine.current_event, engine.renew)
+    studio = Studio(lib, mutex, engine.current_event, engine.renew, engine.edited)
     if len(sys.argv) > 2:
         studio.local = Path(sys.argv[2])
+    http = outside.session()
+    sender = outside.Outside(engine, tv, studio, mutex, http)
+    key = secrets.token_urlsafe(32)
+    (folder / "key").write_text(key)
     await engine.discover()
     runners = []
     for app, host, port in (
         (management(engine, "127.0.0.1", mutex, tv, studio), "127.0.0.1", 8099),
         (receiver(engine, tv), "0.0.0.0", 8786),
+        (bridge.integration(engine, mutex, key, sender), "127.0.0.1", bridge.PORT),
     ):
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
@@ -68,6 +78,8 @@ async def main():
     try:
         await asyncio.gather(engine.run(), studio.run())
     finally:
+        await sender.close()
+        await http.close()
         for runner in runners:
             await runner.cleanup()
         lib.db.close()

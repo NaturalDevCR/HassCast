@@ -37,8 +37,11 @@ const pages = [
   ["Monitoreo", "radio"],
   ["Fin de año", "timer"],
 ];
+const asset = (id) => data.images[id] || data.sent[id];
 const img = (id, kind = "thumb") =>
-  `<img loading="lazy" alt="${esc(data.images[id]?.name)}" src="image/${id}/${kind}?v=${data.images[id]?.rev}">`;
+  asset(id)?.picture === false
+    ? icon("radio")
+    : `<img loading="lazy" alt="${esc(asset(id)?.name)}" src="image/${id}/${kind}?v=${asset(id)?.rev}">`;
 const clip = (id) => data.images[id]?.video;
 const usable = (i) => !i.video || i.video.ready;
 // What an element lasts inside a playlist, in seconds.
@@ -220,7 +223,7 @@ function card([e, s]) {
       : "Estimada";
   return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
  <div class="display">${id ? img(id) : icon("monitor")}<span>${st.mode === "stopped" ? (id ? "Vista previa" : "Sin contenido") : st.mode === "paused" ? "En pausa" : detail}</span></div>
- <div class="row"><div><b>${esc(st.countdown ? "Cuenta atrás" : st.temporary ? "Contenido temporal" : p?.name || "Sin playlist")}</b><small>${esc(st.countdown ? data.new_year?.zone : data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
+ <div class="row"><div><b>${esc(st.countdown ? "Cuenta atrás" : st.temporary ? "Contenido temporal" : p?.name || "Sin playlist")}</b><small>${esc(st.countdown ? data.new_year?.zone : asset(id)?.name || "Asigna una playlist para empezar")}</small></div>${data.images[id] ? ib("view", "expand", "Ampliar", id) : ""}</div>${st.preparing ? "<p>Preparando el contenido enviado…</p>" : ""}
  ${st.rule && data.rules[st.rule] ? `<small>Horario · ${esc(data.rules[st.rule].name)}</small>` : ""}
  ${data.automatic && data.holds.includes(e) ? "<small>Programación suspendida para esta pantalla</small>" : ""}
  ${data.automatic && val(data.rules).some((r) => r.targets.includes(e)) ? btn("follow", "calendar-days", "Volver al horario", e, "ghost") : ""}
@@ -656,7 +659,7 @@ function diagnostic([e, s]) {
  <small>${esc(origin(e))}</small>
  <div class="signal ${["offset", "order", "paused", "waiting"].includes(r.sync) ? "warn" : ""}">${icon("radio")} ${esc(syncNames[r.sync])}</div>
  ${ref ? `<small>${delta > 0 ? "+" : ""}${delta} ms respecto a ${esc(ref)} · ${r.peers + 1} pantallas</small>` : ""}
- <p><b>${esc(content)}</b>${r.image ? " · " + esc(data.images[r.image]?.name) : ""}</p>
+ <p><b>${esc(content)}</b>${r.image ? " · " + esc(asset(r.image)?.name) : ""}</p>
  <small>${r.mode === "stopped" ? "Detenida" : r.confirmed ? "El TV confirmó el contenido" : r.fetched ? "Descarga solicitada" : "Pendiente de confirmación"} · ${r.retries} reintentos</small>
  ${videoStatus(r.video)}
  <small>Consulta · ${esc(stamp(r.checked))}</small>
