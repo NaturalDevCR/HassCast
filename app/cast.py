@@ -5,6 +5,9 @@ import json
 import re
 from typing import Protocol
 
+# Shown by Home Assistant when media_player.turn_on targets a Cast device.
+SPLASH = "https://www.home-assistant.io/images/cast/splash.png"
+
 
 class Player(Protocol):
     async def timezone(self): ...
@@ -99,7 +102,7 @@ def owned(state, urls):
 
 
 def busy(state, urls):
-    if owned(state, urls):
+    if owned(state, urls) or owned(state, {SPLASH}):
         return False
     return bool(
         state["state"] not in ("idle", "off")

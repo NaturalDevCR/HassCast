@@ -10,6 +10,7 @@ from server import management, receiver
 
 A, B = "media_player.uno", "media_player.dos"
 HEAD = {"X-HassCast": "1"}
+SPLASH = "https://www.home-assistant.io/images/cast/splash.png"
 
 
 class FakeCast:
@@ -186,4 +187,22 @@ async def test_busy_receiver(engine, aiohttp_client):
     await engine.control(dict(command="play", targets=[A]))
     assert not engine.player.calls
     assert A not in engine.sessions
+    assert engine.errors[A]
+
+
+async def test_home_assistant_splash_is_free(engine, aiohttp_client):
+    await prepare(engine, aiohttp_client)
+    # Home Assistant casts its logo when media_player.turn_on targets a receiver.
+    engine.player.states[A].update(state="paused", content=SPLASH, app="CC1AD845")
+    await engine.control(dict(command="play", targets=[A]))
+    assert len(engine.player.calls) == 1
+    assert A in engine.sessions
+    assert not engine.errors.get(A)
+
+
+async def test_splash_url_in_another_app_is_busy(engine, aiohttp_client):
+    await prepare(engine, aiohttp_client)
+    engine.player.states[A].update(state="paused", content=SPLASH, app="other")
+    await engine.control(dict(command="play", targets=[A]))
+    assert not engine.player.calls
     assert engine.errors[A]

@@ -5,7 +5,7 @@ import pytest
 from library import Library
 from playback import Engine
 from schedule import resolve, validate
-from test_hasscast import HEAD, A, B, FakeCast, prepare
+from test_hasscast import HEAD, SPLASH, A, B, FakeCast, prepare
 
 ZONE = ZoneInfo("America/Costa_Rica")
 
@@ -236,6 +236,20 @@ async def test_interrupted_and_external(setup):
     now[0] += 120
     await e.tick(A)
     assert len(e.player.calls) == 2
+
+
+async def test_schedule_recovers_from_home_assistant_splash(setup):
+    e, client, now = setup
+    e.lib.save(automatic=True)
+    await e.tick(A)
+    e.player.states[A].update(state="paused", content=SPLASH, app="CC1AD845")
+    now[0] += 15
+    await e.tick(A)
+    assert e.failures[A] == 1 and A not in e.blocked
+    now[0] += 5
+    await e.tick(A)
+    assert len(e.player.calls) == 2
+    assert e.sessions[A].window and not e.failures
 
 
 async def test_slow_refresh_skips_stale_slide(setup):
