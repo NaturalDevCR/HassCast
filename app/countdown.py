@@ -15,7 +15,10 @@ from zoneinfo import ZoneInfo, available_timezones
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-WIDTH, HEIGHT, FPS = 1280, 720, 15
+WIDTH, HEIGHT, FPS = 1280, 720, 24
+# Independent one-second GOPs. Keep a published window plus a private render reserve.
+PREFILL, RESERVE, WINDOW = 5, 5, 16
+PROFILES = ((1280, 720, FPS, 1800), (960, 540, 15, 1050), (640, 360, 10, 580))
 CELEBRATION = 120
 FONTS = Path(__file__).parent / "fonts"
 ZONES = sorted(
@@ -125,6 +128,9 @@ class Scene:
     def __init__(self, config, event, background=None):
         self.config = config
         self.event = event
+        self._layer = None
+        self._second = None
+        self.size = (WIDTH, HEIGHT)
         if background:
             with Image.open(io.BytesIO(background)) as image:
                 photo = ImageOps.fit(
@@ -157,35 +163,40 @@ class Scene:
 
     def particles(self, d, t, final):
         gold = (255, 211, 132)
-        for x, y, a, r in self.stars:
+        scale = self.size[0] / WIDTH
+        step = 2 if scale < 1 else 1
+        for x, y, a, r in self.stars[::step]:
             px = x + 9 * sin(a + t * 0.33)
             py = (y - t * (6 + 3 * r)) % HEIGHT
             power = (0.5 + 0.5 * sin(t * 1.5 + a * 7)) ** 2
             if 270 < px < 1010 and 125 < py < 565:
                 power *= 0.25
+            px, py, r = px * scale, py * scale, r * scale
             if r > 1.7:
                 d.ellipse(
                     (px - 5, py - 5, px + 5, py + 5), fill=(*gold, int(25 * power))
                 )
             d.ellipse((px - r, py - r, px + r, py + r), fill=(*gold, int(210 * power)))
         for k, (x, y, rays) in enumerate(self.bursts):
+            x, y = x * scale, y * scale
             period = 3.8 if final else 6.2
             age = (t + k * 1.63) % period
             if age > 2.45:
                 continue
             color = [gold, (160, 218, 255), (255, 168, 156), gold][k % 4]
             if age < 0.58:
-                h = (0.58 - age) * 920
-                d.line((x, y + h, x, y + h + 48), fill=(*color, 180), width=2)
+                h = (0.58 - age) * 920 * scale
+                d.line((x, y + h, x, y + h + 48 * scale), fill=(*color, 180), width=2)
                 continue
             age -= 0.58
-            for i, (angle, speed) in enumerate(rays):
+            for i, (angle, speed) in enumerate(rays[::step]):
+                speed *= scale
                 dx = speed * cos(angle)
                 dy = speed * sin(angle)
 
                 def point(t):
                     m = 1.1 * (1 - exp(-1.7 * t))
-                    return (x + dx * m, y + dy * m + 50 * t * t)
+                    return (x + dx * m, y + dy * m + 50 * t * t * scale)
 
                 p = point(age)
                 alpha = int(245 * (1 - age / 1.9) ** 1.6)
@@ -201,10 +212,40 @@ class Scene:
 
     def frame(self, wall):
         t = wall - self.event["midnight"]
+        # Reuse the static lettering for an entire second. Render moving elements
+        # separately so slow frames never determine which number comes next.
+        key = (min(0, int(t // 1)), self.size)
+        if self._second != key:
+            layer = self.lettering(t)
+            if self.size != (WIDTH, HEIGHT):
+                layer = layer.resize(self.size, Image.Resampling.BILINEAR)
+            self._layer = layer
+            self._second = key
+        picture = self._layer.copy()
+        d = ImageDraw.Draw(picture, "RGBA")
+        self.particles(d, t, t >= 0)
+        scale = self.size[0] / WIDTH
+        gold = (255, 218, 155)
+        if t < -10:
+            d.line(
+                (413 * scale, 610 * scale, (413 + 454 * (t % 1)) * scale, 610 * scale),
+                fill=gold,
+                width=max(1, round(2 * scale)),
+            )
+        elif t < 0:
+            d.arc(
+                tuple(v * scale for v in (441, 160, 839, 558)),
+                -90,
+                -90 + max(1, 360 * (t % 1)),
+                fill=gold,
+                width=round(6 * scale),
+            )
+        return picture
+
+    def lettering(self, t):
         year = str(self.event["year"])
         picture = self.base.copy()
         d = ImageDraw.Draw(picture, "RGBA")
-        self.particles(d, t, t >= 0)
         gold = (255, 218, 155)
         white = (255, 249, 233)
 
@@ -239,16 +280,8 @@ class Scene:
             ornament(585)
         elif t >= -10:
             title("R U M B O   A   " + year, 112, 25, color=gold)
-            fraction = t % 1
             d.ellipse((441, 160, 839, 558), outline=(*gold, 60), width=2)
-            d.arc(
-                (441, 160, 839, 558),
-                -90,
-                -90 + max(1, 360 * fraction),
-                fill=gold,
-                width=6,
-            )
-            title(str(ceil(-t)), 348, 228 + int(22 * exp(-fraction * 8)), False, 600)
+            title(str(ceil(-t)), 348, 235, False, 600)
             ornament(613)
         else:
             title("C U E N T A    A T R Á S", 112, 23, weight=600, color=gold)
@@ -281,7 +314,6 @@ class Scene:
                 )
                 title(label, 527, 18, False, 600, gold, x)
             d.line((413, 610, 867, 610), fill=(*gold, 55), width=2)
-            d.line((413, 610, 413 + 454 * (t % 1), 610), fill=gold, width=2)
         return picture
 
     def jpeg(self, wall):
@@ -301,6 +333,9 @@ class Live:
         self.lock = asyncio.Lock()
         self.ready = asyncio.Event()
         self.sequence = 0
+        self.profile = PROFILES[0]
+        self.origin = 0.0
+        self.complete = 0
 
     @property
     def running(self):
@@ -334,98 +369,143 @@ class Live:
         self.event = None
         self.ready.clear()
 
+    def edge(self):
+        return min(self.complete, max(0, int(time.monotonic() - self.origin)))
+
+    def manifest(self):
+        # Publish by elapsed time, even when the encoder is temporarily busy.
+        end = self.edge()
+        first = max(0, end - WINDOW)
+        header = (
+            "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:1\n"
+            f"#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-INDEPENDENT-SEGMENTS\n"
+        )
+        return (
+            header
+            + "".join(f"#EXTINF:1.000000,\npart{i:09d}.ts\n" for i in range(first, end))
+        ).encode()
+
+    def stats(self):
+        w, h, fps, _ = self.profile
+        return dict(
+            width=w,
+            height=h,
+            fps=fps,
+            reserve=self.complete - self.edge(),
+            late=max(0, int(time.monotonic() - self.origin) - self.complete),
+        )
+
     async def encode(self, scene):
-        process = None
-        tmp = None
         try:
             import imageio_ffmpeg
 
             binary = await asyncio.to_thread(imageio_ffmpeg.get_ffmpeg_exe)
-            tmp = tempfile.TemporaryDirectory(
+            with tempfile.TemporaryDirectory(
                 prefix="hc-", dir="/dev/shm" if Path("/dev/shm").is_dir() else None
-            )
-            self.folder = Path(tmp.name)
-            process = await asyncio.create_subprocess_exec(
-                binary,
-                "-v",
-                "error",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "rgb24",
-                "-s",
-                "1280x720",
-                "-r",
-                str(FPS),
-                "-i",
-                "pipe:0",
-                "-an",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-tune",
-                "zerolatency",
-                "-pix_fmt",
-                "yuv420p",
-                "-threads",
-                "2",
-                "-crf",
-                "20",
-                "-maxrate",
-                "3200k",
-                "-bufsize",
-                "3200k",
-                "-g",
-                str(FPS),
-                "-sc_threshold",
-                "0",
-                "-f",
-                "hls",
-                "-hls_time",
-                "1",
-                "-hls_list_size",
-                "8",
-                "-hls_flags",
-                "delete_segments+independent_segments+temp_file",
-                "-hls_delete_threshold",
-                "3",
-                "-hls_segment_filename",
-                "part%09d.ts",
-                "index.m3u8",
-                cwd=tmp.name,
-                stdin=asyncio.subprocess.PIPE,
-            )
-            start = time.monotonic() - 3
-            frame = 0
-            while True:
-                delay = start + frame / FPS - time.monotonic()
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                wall = time.time() + min(0, delay) + scene.config["advance"]
-                raw = await asyncio.to_thread(lambda: scene.frame(wall).tobytes())
-                process.stdin.write(raw)
-                await asyncio.wait_for(process.stdin.drain(), 4)
-                frame += 1
-                if (
-                    not self.ready.is_set()
-                    and (self.folder / "part000000002.ts").exists()
-                ):
-                    self.ready.set()
-                if frame >= FPS * 3 and delay < -1.5:
-                    start = time.monotonic() - frame / FPS
+            ) as tmp:
+                self.folder = Path(tmp)
+                profile = 0
+                while True:
+                    self.profile = PROFILES[profile]
+                    profile = await self.render(binary, scene, profile)
         except Exception:
             logging.getLogger(__name__).exception(
                 "Error en el codificador de fin de año"
             )
         finally:
-            if process and process.returncode is None:
+            self.folder = None
+            self.ready.set()
+
+    async def render(self, binary, scene, profile):
+        w, h, fps, rate = self.profile
+        scene.size = (w, h)
+        self.complete = 0
+        process = await asyncio.create_subprocess_exec(
+            binary,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{w}x{h}",
+            "-r",
+            str(fps),
+            "-i",
+            "pipe:0",
+            "-an",
+            "-filter_threads",
+            "1",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-tune",
+            "zerolatency",
+            "-pix_fmt",
+            "yuv420p",
+            "-threads",
+            "2",
+            "-crf",
+            "24",
+            "-maxrate",
+            f"{rate}k",
+            "-bufsize",
+            f"{rate}k",
+            "-g",
+            str(fps),
+            "-sc_threshold",
+            "0",
+            "-f",
+            "hls",
+            "-hls_time",
+            "1",
+            "-hls_list_size",
+            str(WINDOW + RESERVE + 2),
+            "-hls_flags",
+            "delete_segments+independent_segments+temp_file",
+            "-hls_delete_threshold",
+            str(WINDOW + 2),
+            "-hls_segment_filename",
+            "part%09d.ts",
+            "private.m3u8",
+            cwd=self.folder,
+            stdin=asyncio.subprocess.PIPE,
+        )
+        try:
+            start = time.monotonic()
+            self.origin = start - PREFILL
+            wall = time.time() - PREFILL + scene.config["advance"]
+            frame = 0
+            while True:
+                # The next frame always represents one exact video tick. Never
+                # reset the clock on a late write or skip a second to catch up.
+                delay = self.origin + frame / fps - RESERVE - 1 / fps - time.monotonic()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                timestamp = wall + frame / fps
+                raw = await asyncio.to_thread(lambda: scene.frame(timestamp).tobytes())
+                process.stdin.write(raw)
+                await asyncio.wait_for(process.stdin.drain(), 4)
+                frame += 1
+                # Probe actual throughput before exposing any media to Cast.
+                if frame == 12 and profile == 0:
+                    elapsed = time.monotonic() - start
+                    if elapsed > 0.32:
+                        return 2 if elapsed > 0.72 else 1
+                if (
+                    frame >= (self.complete + 1) * fps
+                    and (self.folder / f"part{self.complete:09d}.ts").is_file()
+                ):
+                    self.complete += 1
+                    if self.complete == PREFILL:
+                        self.ready.set()
+        finally:
+            if process.returncode is None:
                 try:
                     process.kill()
                 except ProcessLookupError:
                     pass
-                await process.wait()
-            self.folder = None
-            if tmp:
-                tmp.cleanup()
-            self.ready.set()
+            await process.wait()

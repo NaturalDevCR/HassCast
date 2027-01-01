@@ -83,6 +83,8 @@ class Ticket:
     confirmed: bool = False
     last_fetch: float | None = None
     live: bool = False
+    max_gap: float = 0
+    requests: int = 0
 
     @property
     def expires(self):
@@ -192,7 +194,12 @@ class Engine:
         )
 
     def fetched(self, ticket):
-        ticket.last_fetch = self.monotonic()
+        now = self.monotonic()
+        if ticket.live:
+            if ticket.last_fetch is not None:
+                ticket.max_gap = max(ticket.max_gap, now - ticket.last_fetch)
+            ticket.requests += 1
+        ticket.last_fetch = now
         if not ticket.fetched:
             ticket.fetched = True
             self.history.mark(ticket.event, self.clock())
@@ -254,7 +261,18 @@ class Engine:
                     )
                 )
             )
+            video = None
+            if current and ticket.live:
+                video = dict(
+                    **self.live.stats(),
+                    requests=ticket.requests,
+                    last_request=int(now - ticket.last_fetch)
+                    if ticket.last_fetch is not None
+                    else None,
+                    max_gap=round(ticket.max_gap, 1),
+                )
             status[e] = dict(
+                video=video,
                 mode=("paused" if session.paused is not None else "playing")
                 if session
                 else "stopped",
@@ -761,7 +779,9 @@ class Engine:
             ticket.event = self.event(
                 e,
                 "playback",
-                "Emisión de fin de año" if event else "Envío de imagen",
+                f"Emisión de fin de año · {self.live.profile[1]}p · {self.live.profile[2]} fps"
+                if event
+                else "Envío de imagen",
                 item,
             )
             try:

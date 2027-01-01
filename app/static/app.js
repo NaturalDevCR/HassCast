@@ -574,6 +574,12 @@ function stamp(t) {
       })
     : "Sin datos";
 }
+function videoStatus(v) {
+  if (!v) return "";
+  return `<div class="videoStats"><b>${v.width} × ${v.height} · ${v.fps} fps</b>
+ <small>${v.late ? "Codificador atrasado " + v.late + " s" : "Reserva del servidor · " + v.reserve + " s"}</small>
+ <small>${v.last_request === null ? "Esperando la primera solicitud de vídeo" : "Última solicitud hace " + v.last_request + " s · Intervalo máximo " + v.max_gap + " s"}</small></div>`;
+}
 function diagnostic([e, s]) {
   const r = data.status[e],
     err = r.last_error,
@@ -590,6 +596,7 @@ function diagnostic([e, s]) {
  ${ref ? `<small>${delta > 0 ? "+" : ""}${delta} ms respecto a ${esc(ref)} · ${r.peers + 1} pantallas</small>` : ""}
  <p><b>${esc(content)}</b>${r.image ? " · " + esc(data.images[r.image]?.name) : ""}</p>
  <small>${r.mode === "stopped" ? "Detenida" : r.confirmed ? "Cast confirmó el contenido" : r.fetched ? "Descarga solicitada" : "Pendiente de confirmación"} · ${r.retries} reintentos</small>
+ ${videoStatus(r.video)}
  <small>Consulta · ${esc(stamp(r.checked))}</small>
  ${r.error ? `<p class="warn">${esc(r.error)}</p>` : err ? `<p>Último error · ${esc(stamp(err.at))}<small>${esc(err.detail)}</small></p>` : ""}
  ${btn("inspect", "list-filter", "Ver historial", e, "ghost")}</article>`;

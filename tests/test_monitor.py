@@ -111,8 +111,12 @@ async def test_group_live(engine, aiohttp_client):
         assert segment.endswith(".ts")
         part = await public.get(path.replace("index.m3u8", segment))
         assert part.content_type == "video/mp2t" and (await part.read())[0] == 0x47
+        assert (
+            await public.get(path.replace("index.m3u8", "part999999999.ts"))
+        ).status == 404
         await engine.refresh(A)
         st = engine.snapshot()["status"][A]
+        assert st["video"]["requests"] == 1 and st["video"]["last_request"] == 0
         assert st["fetched"] and st["confirmed"]
         with pytest.raises(ValueError):
             await engine.control(dict(command="pause", targets=[A]))

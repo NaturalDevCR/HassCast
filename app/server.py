@@ -93,7 +93,15 @@ def management(engine, trusted="172.30.32.2", mutex=None):
                         await socket.send_bytes(
                             await asyncio.to_thread(scene.jpeg, wall)
                         )
-                        await asyncio.sleep(max(0, 1 / 10 - (time.monotonic() - tick)))
+                        interval = 0.25 if engine.live.task else 0.1
+                        scene.size = (
+                            (640, 360)
+                            if engine.live.task
+                            else (countdown.WIDTH, countdown.HEIGHT)
+                        )
+                        await asyncio.sleep(
+                            max(0, interval - (time.monotonic() - tick))
+                        )
 
                 task = asyncio.create_task(animate())
                 task.add_done_callback(lambda _: asyncio.create_task(socket.close()))
@@ -386,7 +394,12 @@ def receiver(engine):
         if request.method == "OPTIONS":
             return web.Response(status=204, headers=headers)
         try:
-            data = await asyncio.to_thread((live.folder / part).read_bytes)
+            if index:
+                data = live.manifest()
+            else:
+                if len(part) != 16 or int(part[4:-3]) >= live.edge():
+                    raise web.HTTPNotFound()
+                data = await asyncio.to_thread((live.folder / part).read_bytes)
         except FileNotFoundError:
             raise web.HTTPNotFound() from None
         if not index and request.method == "GET":

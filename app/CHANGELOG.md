@@ -1,3 +1,10 @@
+## 0.5.1
+
+- Corrige saltos del reloj cuando el servidor tarda en preparar el vídeo de la cuenta atrás.
+- Prepara hasta cinco segundos de vídeo por adelantado y ajusta resolución y frecuencia al iniciar la emisión según el rendimiento del codificador.
+- Monitoreo muestra la calidad de emisión, la reserva de vídeo en el servidor y los intervalos entre solicitudes del receptor.
+- Se reduce el consumo de la vista previa mientras se emite. Sigue siendo compatible con la integración HACS 0.4.0.
+
 ## 0.5.0
 
 - Inicio único de la cuenta atrás desde **Fin de año**, con fecha, hora y selección de uno o varios televisores. Se usa la zona horaria de la cuenta atrás.

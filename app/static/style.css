@@ -1057,3 +1057,11 @@ nav button {
   padding: 0;
   background: transparent;
 }
+
+.videoStats {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: var(--base);
+  border-radius: 10px;
+  font-size: 14px;
+}

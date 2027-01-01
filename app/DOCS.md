@@ -15,7 +15,7 @@
 4. Guarda los cambios. Para empezar más tarde usa **Programar inicio**. Para empezar ahora, en **Emisión inmediata** pulsa **Elegir pantallas**, marca los destinos y confirma con **Emitir en selección**. Ambas opciones pueden encender los televisores o cambiar la entrada al empezar.
 5. A medianoche aparece el saludo durante dos minutos. Después vuelve la presentación anterior o la agenda vigente, o se detiene la emisión si no corresponde ninguna. **Finalizar** permite volver antes. **Detener** interrumpe también la presentación y suspende el horario activo. El reinicio de la app interrumpe la cuenta atrás manual.
 
-El vídeo se genera localmente a 1280 × 720 y 15 fotogramas por segundo. Se comparte un codificador entre todos los destinos. La emisión consume CPU y ancho de banda por receptor. Prueba con tiempo suficiente. Si el reloj del TV se retrasa, ajusta **Adelanto del vídeo en TV** de 0 a 30 segundos antes de emitir. La latencia del búfer puede variar entre receptores. La vista previa no aplica ese adelanto.
+El vídeo se genera localmente. Al iniciar, HassCast mide el rendimiento del codificador y selecciona 1280 × 720 a 24 fps, 960 × 540 a 15 fps o 640 × 360 a 10 fps. El perfil se mantiene durante toda la emisión. La app prepara hasta cinco segundos de vídeo por adelantado. Durante la emisión, la vista previa del panel baja a 4 fps para reservar recursos para los televisores. Se comparte un codificador entre todos los destinos. La emisión consume CPU y ancho de banda por receptor. Prueba con tiempo suficiente. Si el reloj del TV se retrasa, ajusta **Adelanto del vídeo en TV** de 0 a 30 segundos antes de emitir. La latencia del búfer puede variar entre receptores. La vista previa no aplica ese adelanto.
 
 ### Programar el inicio de fin de año
 
@@ -29,6 +29,8 @@ La app admite un inicio único para el próximo Año Nuevo. Se guarda localmente
 Si la app se reinicia después de la hora de inicio, recupera la emisión antes de medianoche. Si ya pasó la medianoche, omite un inicio pendiente. Un receptor que esté reproduciendo contenido ajeno a HassCast queda fuera de la emisión. Usa **Finalizar** para volver antes a la presentación anterior o al horario vigente. No se vuelve a iniciar en esas pantallas. Puedes comprobar el resultado en **Monitoreo**.
 
 ## Monitoreo
+
+Durante una cuenta atrás, cada pantalla muestra la resolución y los fotogramas por segundo del vídeo generado. La **reserva del servidor** indica cuántos segundos están listos para publicarse. Si se agota y aparece retraso del codificador de forma continua, revisa la carga del servidor. Si la reserva es estable pero pasan varios segundos entre solicitudes, revisa la red y el receptor. El receptor puede descargar varios segmentos juntos. Estas métricas no miden los fotogramas que muestra el panel físico. El ajuste de adelanto solo compensa un retraso constante del reloj.
 
 **Ver historial** filtra por pantalla. Puedes elegir reproducción, errores, recuperaciones, sesiones o controles. La base local conserva los 20 000 eventos más recientes desde la actualización, incluidos nombres de pantallas y contenidos. La hora se muestra en la zona de Home Assistant. Una fila de reproducción registra el intento, la primera descarga solicitada y la confirmación de Cast cuando está disponible. El último error histórico puede permanecer tras la recuperación.
 
