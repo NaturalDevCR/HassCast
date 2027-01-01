@@ -73,10 +73,10 @@ class Model(application: Application) : AndroidViewModel(application) {
             Target.Setup -> search()
             is Target.Pairing -> pair(it.base)
             is Target.Paired -> follow(LiveSource(app.http, it.credential, ::relocate, app.decoders), it.credential)
-            Target.Demo -> follow(
-                DemoSource(listOf(app.getString(R.string.demo_one), app.getString(R.string.demo_two))),
-                null,
-            )
+            Target.Demo -> {
+                val words = store.locale()?.let(app::createConfigurationContext) ?: app
+                follow(DemoSource(listOf(words.getString(R.string.demo_one), words.getString(R.string.demo_two))), null)
+            }
         }
     }
 
@@ -236,5 +236,11 @@ class Model(application: Application) : AndroidViewModel(application) {
         get() = store.autostart
         set(value) {
             store.autostart = value
+        }
+
+    var language
+        get() = store.language
+        set(value) {
+            store.language = value
         }
 }

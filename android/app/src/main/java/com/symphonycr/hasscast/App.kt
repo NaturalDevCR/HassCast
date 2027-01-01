@@ -4,12 +4,14 @@ import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.provider.Settings
 import androidx.core.content.edit
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class App : Application(), SingletonImageLoader.Factory {
@@ -44,6 +46,14 @@ class Store(context: Context) {
     var autostart: Boolean
         get() = preferences.getBoolean("autostart", false)
         set(value) = preferences.edit { putBoolean("autostart", value) }
+
+    /** Tag of the chosen language, or null to follow the television. */
+    var language: String?
+        get() = preferences.getString("language", null)
+        set(value) = preferences.edit { putString("language", value) }
+
+    /** What the chosen language changes in the configuration of the television. */
+    fun locale() = language?.let { Configuration().apply { setLocale(Locale.forLanguageTag(it)) } }
 }
 
 class BootReceiver : BroadcastReceiver() {

@@ -44,6 +44,9 @@ android {
         }
     }
 
+    // The language chosen in the app may differ from the language of the television.
+    bundle.language.enableSplit = false
+
     buildFeatures {
         compose = true
         buildConfig = true

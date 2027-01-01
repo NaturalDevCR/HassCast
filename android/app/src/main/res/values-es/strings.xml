@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="setup_title">Tus imágenes, en este televisor</string>
+    <string name="setup_title">Tus imágenes y vídeos, en este televisor</string>
     <string name="setup_body">HassCast muestra las playlists que administras en Home Assistant. Elige tu instalación para emparejar este televisor.</string>
     <string name="searching">Buscando Home Assistant…</string>
     <string name="not_found">No se encontró Home Assistant. Comprueba que ambos están en la misma red o escribe la dirección.</string>
@@ -34,18 +34,20 @@
     <string name="schedule">Volver al horario</string>
     <string name="no_playlists">Crea una playlist en Home Assistant para empezar.</string>
     <string name="countdown">Cuenta atrás de fin de año</string>
-    <string name="temporary">Imagen temporal</string>
+    <string name="temporary">Contenido temporal</string>
     <string name="locked">Esta acción está desactivada para este televisor en Home Assistant.</string>
     <string name="rejected">Esta acción no está disponible ahora.</string>
     <string name="not_connected">Sin conexión con HassCast.</string>
     <string name="revoked">Este televisor se quitó de HassCast. Vuelve a emparejarlo.</string>
     <string name="settings">Ajustes</string>
+    <string name="language">Idioma</string>
+    <string name="language_system">El del televisor</string>
     <string name="autostart">Abrir al encender el televisor</string>
     <string name="autostart_on">HassCast se abre al reiniciar el televisor. Algunos modelos no lo permiten.</string>
     <string name="autostart_off">Necesita permiso para mostrarse sobre otras apps.</string>
     <string name="autostart_unavailable">Este televisor no ofrece el permiso necesario.</string>
     <string name="privacy">Privacidad</string>
-    <string name="privacy_body">HassCast funciona en tu red local. El televisor guarda la dirección de tu Home Assistant, una clave de emparejamiento y una copia temporal de tus imágenes.\n\nAl emparejar, envía el modelo del televisor a tu propio Home Assistant. Mientras está conectado, informa de la imagen que se ve.\n\nEl desarrollador no recibe, vende ni comparte datos. No hay cuentas, anuncios ni analítica.\n\nPara borrarlo todo, desconecta este televisor o desinstala la app. El tráfico local no va cifrado, así que usa una red de confianza.</string>
+    <string name="privacy_body">HassCast funciona en tu red local. El televisor guarda la dirección de tu Home Assistant, una clave de emparejamiento y una copia temporal de tus imágenes y vídeos.\n\nAl emparejar, envía el modelo del televisor a tu propio Home Assistant. Mientras está conectado, informa del contenido que se ve. Si Home Assistant envía una emisión, como la de una cámara, el televisor abre su dirección.\n\nEl desarrollador no recibe, vende ni comparte datos. No hay cuentas, anuncios ni analítica.\n\nPara borrarlo todo, desconecta este televisor o desinstala la app. El tráfico local no va cifrado, así que usa una red de confianza.</string>
     <string name="disconnect">Desconectar este televisor</string>
     <string name="disconnect_body">El televisor olvida este Home Assistant. Quita también la pantalla en HassCast.</string>
     <string name="leave_demo">Salir de la demostración</string>

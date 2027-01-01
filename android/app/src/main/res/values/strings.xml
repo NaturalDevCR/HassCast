@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">HassCast</string>
-    <string name="setup_title">Your pictures, on this TV</string>
+    <string name="setup_title">Your pictures and videos, on this TV</string>
     <string name="setup_body">HassCast shows the playlists you manage in Home Assistant. Choose your installation to pair this TV.</string>
     <string name="searching">Searching for Home Assistant…</string>
     <string name="not_found">Home Assistant was not found. Check that both are on the same network, or enter the address.</string>
@@ -16,7 +16,7 @@
     <string name="connect">Connect</string>
     <string name="back">Back</string>
     <string name="code_title">Enter this code in Home Assistant</string>
-    <string name="code_body">Open HassCast, then Pantallas → Añadir Google TV. The code changes every 5 minutes.</string>
+    <string name="code_body">Open HassCast, then Screens → Add Google TV. The code changes every 5 minutes.</string>
     <string name="code_loading">Requesting a code…</string>
     <string name="unreachable">HassCast is not answering at %1$s. Retrying…</string>
     <string name="busy">Too many TVs are pairing. Retrying…</string>
@@ -36,18 +36,20 @@
     <string name="schedule">Back to schedule</string>
     <string name="no_playlists">Create a playlist in Home Assistant to start.</string>
     <string name="countdown">New Year countdown</string>
-    <string name="temporary">Temporary picture</string>
+    <string name="temporary">Temporary content</string>
     <string name="locked">This action is turned off for this TV in Home Assistant.</string>
     <string name="rejected">This action is not available now.</string>
     <string name="not_connected">No connection with HassCast.</string>
     <string name="revoked">This TV was removed from HassCast. Pair it again.</string>
     <string name="settings">Settings</string>
+    <string name="language">Language</string>
+    <string name="language_system">Same as the TV</string>
     <string name="autostart">Open when the TV starts</string>
     <string name="autostart_on">HassCast opens after the TV restarts. Some models do not allow it.</string>
     <string name="autostart_off">Needs permission to display over other apps.</string>
     <string name="autostart_unavailable">This TV does not offer the required permission.</string>
     <string name="privacy">Privacy</string>
-    <string name="privacy_body">HassCast works on your local network. The TV stores the address of your Home Assistant, a pairing key and a temporary copy of your pictures.\n\nWhen pairing, it sends the TV model to your own Home Assistant. While connected, it reports which picture is on screen.\n\nThe developer does not receive, sell or share any data. There are no accounts, ads or analytics.\n\nTo delete everything, disconnect this TV or uninstall the app. Local traffic is not encrypted, so use a network you trust.</string>
+    <string name="privacy_body">HassCast works on your local network. The TV stores the address of your Home Assistant, a pairing key and a temporary copy of your pictures and videos.\n\nWhen pairing, it sends the TV model to your own Home Assistant. While connected, it reports what is on screen. If Home Assistant sends a stream, such as a camera, the TV opens its address.\n\nThe developer does not receive, sell or share any data. There are no accounts, ads or analytics.\n\nTo delete everything, disconnect this TV or uninstall the app. Local traffic is not encrypted, so use a network you trust.</string>
     <string name="disconnect">Disconnect this TV</string>
     <string name="disconnect_body">The TV forgets this Home Assistant. Remove the screen in HassCast as well.</string>
     <string name="leave_demo">Leave the demo</string>

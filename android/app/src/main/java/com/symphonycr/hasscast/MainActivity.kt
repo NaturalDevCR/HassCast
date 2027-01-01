@@ -1,5 +1,6 @@
 package com.symphonycr.hasscast
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,6 +16,11 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: Model by viewModels()
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        (base.applicationContext as App).store.locale()?.let(::applyOverrideConfiguration)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

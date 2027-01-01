@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.symphonycr.hasscast.Model
 import com.symphonycr.hasscast.R
 import com.symphonycr.hasscast.Readiness
 import com.symphonycr.hasscast.Target
@@ -59,7 +60,13 @@ import com.symphonycr.hasscast.Ui
 import com.symphonycr.hasscast.address
 
 @Composable
-fun Setup(ui: Ui, go: (Target) -> Unit) {
+fun Setup(model: Model, ui: Ui) {
+    val go = model::go
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) {
+        Backdrop { Languages(model) { choosing = false } }
+        return
+    }
     var typing by rememberSaveable { mutableStateOf(false) }
     if (typing) {
         Address({ typing = false }) { go(Target.Pairing(it)) }
@@ -110,6 +117,7 @@ fun Setup(ui: Ui, go: (Target) -> Unit) {
                     )
                     Action(stringResource(R.string.try_demo), { go(Target.Demo) }, icon = R.drawable.play)
                 }
+                Action(stringResource(R.string.language), { choosing = true })
             }
         }
     }

@@ -32,7 +32,7 @@ fun HassCast(model: Model) = Theme {
     }
     Box(Modifier.fillMaxSize().background(Night)) {
         when (val target = ui.target) {
-            Target.Setup -> Setup(ui, model::go)
+            Target.Setup -> Setup(model, ui)
             is Target.Pairing -> Code(ui, target.base) { model.go(Target.Setup) }
             else -> Player(model, ui)
         }

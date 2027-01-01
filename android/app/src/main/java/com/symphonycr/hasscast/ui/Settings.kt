@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,7 @@ import com.symphonycr.hasscast.R
 import com.symphonycr.hasscast.Target
 import com.symphonycr.hasscast.Ui
 
-private enum class Topic { Main, Privacy, Disconnect }
+private enum class Topic { Main, Language, Privacy, Disconnect }
 
 @Composable
 fun Settings(model: Model, ui: Ui, back: () -> Unit) {
@@ -46,6 +47,7 @@ fun Settings(model: Model, ui: Ui, back: () -> Unit) {
         Backdrop {
             when (topic) {
                 Topic.Main -> Main(model, ui, { topic = it }, back)
+                Topic.Language -> Languages(model) { topic = Topic.Main }
                 Topic.Privacy -> Message(R.string.privacy, R.string.privacy_body, null) { topic = Topic.Main }
                 Topic.Disconnect ->
                     Message(R.string.disconnect, R.string.disconnect_body, model::disconnect) { topic = Topic.Main }
@@ -99,8 +101,14 @@ private fun Main(model: Model, ui: Ui, open: (Topic) -> Unit, back: () -> Unit) 
         }
         ListItem(
             selected = false,
-            onClick = { open(Topic.Privacy) },
+            onClick = { open(Topic.Language) },
             modifier = if (demo) Modifier.focusRequester(first) else Modifier,
+            headlineContent = { Text(stringResource(R.string.language)) },
+            supportingContent = { Text(languageName(model.language)) },
+        )
+        ListItem(
+            selected = false,
+            onClick = { open(Topic.Privacy) },
             headlineContent = { Text(stringResource(R.string.privacy)) },
         )
         if (!demo) {
@@ -120,6 +128,43 @@ private fun Main(model: Model, ui: Ui, open: (Topic) -> Unit, back: () -> Unit) 
             "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
             Modifier.padding(start = 16.dp, top = 8.dp),
         )
+    }
+}
+
+/** Each language appears under its own name. */
+private val languages = mapOf("en" to "English", "es" to "Español")
+
+@Composable
+private fun languageName(tag: String?) = languages[tag] ?: stringResource(R.string.language_system)
+
+@Composable
+fun Languages(model: Model, back: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = back)
+    val activity = LocalActivity.current
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocus() }
+    Column(Modifier.widthIn(max = 680.dp), Arrangement.spacedBy(10.dp)) {
+        Text(
+            stringResource(R.string.language),
+            Modifier.padding(start = 16.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.displaySmall,
+        )
+        for (tag in listOf(null) + languages.keys) {
+            val current = tag == model.language
+            ListItem(
+                selected = current,
+                onClick = {
+                    if (!current) {
+                        model.language = tag
+                        // The texts of the new language arrive with a new activity.
+                        activity?.recreate()
+                    }
+                    back()
+                },
+                modifier = if (current) Modifier.focusRequester(first) else Modifier,
+                headlineContent = { Text(languageName(tag)) },
+            )
+        }
     }
 }
 
