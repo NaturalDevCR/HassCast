@@ -9,7 +9,7 @@ from PIL import Image
 from playback import Engine, Timeline
 from server import management, receiver
 
-A, B = "tv:uno", "tv:dos"
+A, B = "tv:reception", "tv:lobby"
 HEAD = {"X-HassCast": "1"}
 
 
