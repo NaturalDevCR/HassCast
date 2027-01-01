@@ -1,0 +1,40 @@
+{
+  "server": {
+    "challenge": {"type": "challenge", "nonce": "n", "api": {"min": 1, "max": 1}},
+    "welcome": {"type": "welcome", "session": "s", "name": "Sala", "time": 1798761600.5},
+    "show": {
+      "type": "show",
+      "content": "http://192.168.1.2:8786/cast/x.jpg",
+      "image": {"id": "a", "revision": "r1", "path": "/tv/image/a/hd?v=r1"},
+      "next": {"id": "b", "revision": "r2", "path": "/tv/image/b/hd?v=r2"},
+      "transition": {"type": "slide", "duration": 800}
+    },
+    "countdown": {
+      "type": "countdown",
+      "content": "http://192.168.1.2:8786/cast/x/index.m3u8",
+      "path": "/cast/x/index.m3u8"
+    },
+    "stop": {"type": "stop"},
+    "status": {
+      "type": "status",
+      "name": "Sala",
+      "mode": "playing",
+      "playlist": "p",
+      "playlists": [{"id": "p", "name": "Principal"}],
+      "control": true,
+      "choose": true,
+      "assigned": true,
+      "automatic": false,
+      "held": false,
+      "temporary": false,
+      "countdown": false
+    },
+    "revoked": {"type": "revoked"},
+    "error": {"type": "error", "code": "rejected", "message": "Selecciona una playlist."}
+  },
+  "client": {
+    "auth": {"type": "auth", "api": 1, "screen": "tv:x", "proof": "hex", "state": "idle", "content": ""},
+    "state": {"type": "state", "state": "playing", "content": "http://192.168.1.2:8786/cast/x.jpg"},
+    "command": {"type": "command", "command": "play", "playlist": "p"}
+  }
+}

@@ -47,6 +47,7 @@ async def test_bridge_permissions(linked):
     state = await (await client.get("/state", headers=HEADERS)).json()
     assert "base" not in state and KEY not in str(state)
     assert set(state["screens"]) == {A, B}
+    assert state["kinds"] == {A: "cast", B: "cast"}
     for data in (
         {"command": "delete_image", "targets": [A]},
         {"command": "play", "targets": ["media_player.other"]},

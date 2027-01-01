@@ -24,13 +24,20 @@ class HassCastEntity(CoordinatorEntity):
             if not screen
             else "HassCast " + self.data["screens"][screen]["name"],
             manufacturer="HassCast",
-            model="Google Cast" if screen else "HassCast App",
+            model=("Google TV" if self.television else "Google Cast")
+            if screen
+            else "HassCast App",
             via_device=(DOMAIN, uid) if screen else None,
         )
 
     @property
     def data(self):
         return self.coordinator.data
+
+    @property
+    def television(self):
+        # Apps older than 0.6.0 only know Cast screens.
+        return self.data.get("kinds", {}).get(self.screen) == "tv"
 
     @property
     def status(self):

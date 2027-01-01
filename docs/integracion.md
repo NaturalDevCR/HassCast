@@ -32,7 +32,7 @@ Por ejemplo, al guardar una pantalla llamada Recepción se crean estas entidades
 | `sensor.hasscast_recepcion_imagen_actual` | Imagen prevista. Los atributos `confirmed`, `fetched`, `temporary`, `retries` y `error` aportan diagnóstico |
 | `sensor.hasscast_recepcion_sincronizacion` | Estado de sincronización. Incluye `offset_ms`, `reference`, `peers`, `countdown` y `confirmed` |
 | `sensor.hasscast_recepcion_ultimo_error` | Último mensaje registrado, con hora UTC en `at`, error vigente en `current_error` y reintentos en `retries` |
-| `binary_sensor.hasscast_recepcion_conectado` | Disponibilidad de la entidad Cast. No indica si está encendido el panel físico |
+| `binary_sensor.hasscast_recepcion_conectado` | Disponibilidad de la entidad Cast o conexión de la app de Google TV. No indica si está encendido el panel físico |
 | `switch.hasscast_recepcion_programacion` | Suspender o retomar el horario de esa pantalla. Para activarlo debe estar activa la agenda general |
 
 El sensor de sincronización distingue `stopped`, `solo`, `temporary`, `live`, `waiting`, `order`, `paused`, `offset`, `aligned` y `confirmed`. Para detectar desfases de más de 250 ms usa `offset`. El último error es histórico. Usa su atributo `current_error` para detectar un fallo vigente.

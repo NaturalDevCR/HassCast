@@ -40,7 +40,7 @@ class Player(HassCastEntity, MediaPlayerEntity):
     def extra_state_attributes(self):
         return {
             "countdown": self.status.get("countdown", False),
-            "cast_entity": self.screen,
+            **({} if self.television else {"cast_entity": self.screen}),
             "confirmed": self.status.get("confirmed"),
             "playlist_id": self.status.get("playlist"),
             "schedule_id": self.status.get("rule"),

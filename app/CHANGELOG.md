@@ -1,3 +1,12 @@
+## 0.6.0
+
+- Google TV es ahora el modo principal. Instala la app HassCast en el televisor y emparéjalo con un código de 6 cifras desde **Pantallas → Añadir Google TV**.
+- **Google Cast se retira en dos pasos.** Las pantallas Cast ya configuradas siguen funcionando en esta versión, pero no se pueden añadir otras. La siguiente versión dejará de admitirlas.
+- Transiciones por playlist: corte, fundido, deslizar, barrido o acercar, con cuatro velocidades y una muestra en el editor. Se aplican en Google TV. Las playlists existentes usan un fundido.
+- **Permisos del mando** por televisor. Controlar la reproducción y elegir playlists se permiten por separado. Cada televisor solo actúa sobre su propia presentación.
+- En Google TV la cuenta atrás sigue el reloj del servidor sin ajustar el adelanto.
+- Usa el mismo puerto multimedia, 8786. La integración 0.5.0 identifica las pantallas Google TV. Las versiones anteriores siguen funcionando.
+
 ## 0.5.1
 
 - Corrige saltos del reloj cuando el servidor tarda en preparar el vídeo de la cuenta atrás.

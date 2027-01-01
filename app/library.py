@@ -3,6 +3,7 @@
 import io
 import json
 import sqlite3
+import time
 import uuid
 
 from monitor import History
@@ -19,10 +20,28 @@ def label(s):
     return s.strip()
 
 
+TRANSITIONS = ("cut", "fade", "slide", "wipe", "zoom")
+TRANSITION = {"type": "fade", "duration": 800}
+
+
 def seconds(n):
     if type(n) is not int or not 5 <= n <= 86400:
         raise ValueError("Elige una duración de 5 a 86400 segundos.")
     return n
+
+
+def transition(d):
+    """How the Google TV app replaces one picture with the next."""
+    if d is None:
+        return dict(TRANSITION)
+    if (
+        not isinstance(d, dict)
+        or d.get("type") not in TRANSITIONS
+        or type(d.get("duration")) is not int
+        or not 200 <= d["duration"] <= 3000
+    ):
+        raise ValueError("Elige una transición de la lista, de 0,2 a 3 segundos.")
+    return dict(type=d["type"], duration=d["duration"])
 
 
 def render(data):
@@ -66,6 +85,9 @@ class Library:
             uhd BLOB, hd BLOB, thumb BLOB
         );
         CREATE TABLE IF NOT EXISTS leases(entity TEXT PRIMARY KEY, prefix TEXT);
+        CREATE TABLE IF NOT EXISTS televisions(
+            id TEXT PRIMARY KEY, secret TEXT NOT NULL, model TEXT, created REAL
+        );
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, val TEXT);
         """)
         self.history = History(self.db)
@@ -88,6 +110,10 @@ class Library:
         self.config.update(
             {k: json.loads(v) for k, v in self.db.execute("SELECT * FROM settings")}
         )
+        self.televisions = {
+            i: dict(secret=s, model=m)
+            for i, s, m in self.db.execute("SELECT id,secret,model FROM televisions")
+        }
         self.reload()
 
     def reload(self):
@@ -109,6 +135,19 @@ class Library:
                 )
             else:
                 self.db.execute("DELETE FROM leases WHERE entity=?", (entity,))
+
+    def pair(self, entity, secret, model):
+        with self.db:
+            self.db.execute(
+                "INSERT INTO televisions VALUES (?,?,?,?)",
+                (entity, secret, model, time.time()),
+            )
+        self.televisions[entity] = dict(secret=secret, model=model)
+
+    def unpair(self, entity):
+        with self.db:
+            self.db.execute("DELETE FROM televisions WHERE id=?", (entity,))
+        self.televisions.pop(entity, None)
 
     def save(self, **kwargs):
         with self.db:
@@ -172,6 +211,7 @@ class Library:
             name=label(d["name"]),
             duration=seconds(d["duration"]),
             shuffle=bool(d.get("shuffle")),
+            transition=transition(d.get("transition")),
             items=[
                 dict(
                     id=x["id"],

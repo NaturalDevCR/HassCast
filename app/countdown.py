@@ -7,7 +7,7 @@ import random
 import secrets
 import tempfile
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import lru_cache
 from math import ceil, cos, exp, pi, sin
 from pathlib import Path
@@ -335,6 +335,7 @@ class Live:
         self.sequence = 0
         self.profile = PROFILES[0]
         self.origin = 0.0
+        self.wall = 0.0
         self.complete = 0
 
     @property
@@ -384,6 +385,27 @@ class Live:
             header
             + "".join(f"#EXTINF:1.000000,\npart{i:09d}.ts\n" for i in range(first, end))
         ).encode()
+
+    def timed(self, shift=0.0):
+        """Include the reserve and the instant each segment belongs to.
+
+        The Google TV app uses them to show every second on time. The shift adds
+        the difference between its clock and this one.
+        """
+        end = self.complete
+        # The advance for Cast moves the present away from the newest segment.
+        first = max(0, end - RESERVE - self.config["advance"] - 4)
+        lines = [
+            "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:1",
+            f"#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-INDEPENDENT-SEGMENTS",
+        ]
+        for i in range(first, end):
+            moment = datetime.fromtimestamp(self.wall + i + shift, UTC)
+            lines.append(
+                f"#EXT-X-PROGRAM-DATE-TIME:{moment.isoformat(timespec='milliseconds')}"
+                f"\n#EXTINF:1.000000,\npart{i:09d}.ts"
+            )
+        return ("\n".join(lines) + "\n").encode()
 
     def stats(self):
         w, h, fps, _ = self.profile
@@ -477,7 +499,7 @@ class Live:
         try:
             start = time.monotonic()
             self.origin = start - PREFILL
-            wall = time.time() - PREFILL + scene.config["advance"]
+            self.wall = time.time() - PREFILL + scene.config["advance"]
             frame = 0
             while True:
                 # The next frame always represents one exact video tick. Never
@@ -485,7 +507,7 @@ class Live:
                 delay = self.origin + frame / fps - RESERVE - 1 / fps - time.monotonic()
                 if delay > 0:
                     await asyncio.sleep(delay)
-                timestamp = wall + frame / fps
+                timestamp = self.wall + frame / fps
                 raw = await asyncio.to_thread(lambda: scene.frame(timestamp).tobytes())
                 process.stdin.write(raw)
                 await asyncio.wait_for(process.stdin.drain(), 4)

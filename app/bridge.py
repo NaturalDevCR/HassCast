@@ -5,6 +5,7 @@ import logging
 import secrets
 
 from aiohttp import ClientError, web
+from cast import television
 
 PORT = 8100
 ACTIONS = {
@@ -50,6 +51,7 @@ def summary(engine):
         "automatic": data["automatic"],
         "holds": data["holds"],
         "screens": data["screens"],
+        "kinds": {e: "tv" if television(e) else "cast" for e in data["screens"]},
         "status": data["status"],
         "cast": {
             e: data["devices"].get(e, {}).get("state", "unavailable")

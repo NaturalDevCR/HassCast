@@ -2,10 +2,41 @@
 
 1. Inicia HassCast y activa **Mostrar en la barra lateral**. La programación está desactivada en la primera instalación.
 2. En **Biblioteca** arrastra una o varias imágenes o pulsa **Subir imágenes**. Se admiten JPEG, PNG y WebP estáticos de hasta 20 MiB y 32 megapíxeles. Se conservan versiones JPEG de hasta 3840 × 2160 y 1920 × 1080, junto con una miniatura. La transparencia se compone sobre negro. Conserva los originales aparte.
-3. En **Playlists** crea una lista y pulsa las miniaturas que quieras añadir. Ordénalas arrastrándolas o con las flechas. La duración mínima es de 5 segundos. Para empezar prueba con 15 segundos. El campo individual vacío hereda la duración general. La lista se repite y la opción aleatoria mezcla el orden al iniciar.
-4. En **Pantallas → Elegir pantallas** marca uno o varios dispositivos Google Cast. Elige una playlist común o una distinta por pantalla, configura su nombre y resolución, e introduce el mismo nombre de grupo para reunir varias. Puedes guardarlas sin playlist. Guardar no envía contenido. Quitar una pantalla solo elimina su configuración de HassCast.
+3. En **Playlists** crea una lista y pulsa las miniaturas que quieras añadir. Ordénalas arrastrándolas o con las flechas. La duración mínima es de 5 segundos. Para empezar prueba con 15 segundos. El campo individual vacío hereda la duración general. La lista se repite y la opción aleatoria mezcla el orden al iniciar. En **Transición** y **Velocidad** elige cómo cambia cada imagen en Google TV. Pulsa la muestra para repetirla.
+4. En **Pantallas → Añadir Google TV** empareja cada televisor como se explica en [Google TV](#google-tv). Después usa el lápiz o **Configurar varias**. Elige una playlist común o una distinta por pantalla, configura su nombre y resolución, e introduce el mismo nombre de grupo para reunir varias. Puedes guardarlas sin playlist. Guardar no envía contenido. Quitar una pantalla solo elimina su configuración de HassCast.
 5. En **Resumen** pulsa reproducir en una tarjeta o usa **Controlar selección**. Verifica los destinos y la entrada física del televisor antes de confirmar. La opción de playlist común sustituye la asignación de los equipos seleccionados. Si eliges la lista asignada a cada equipo, conservan sus listas independientes.
 6. Pausa para dejar fija la imagen actual. Con los controles puedes avanzar, retroceder, reanudar, reiniciar, cambiar la lista o detener el envío. Editar una lista manual reinicia su secuencia. Las listas programadas se recalculan según el reloj. Reemplazar una imagen renueva su archivo en la presentación.
+
+## Google TV
+
+La app HassCast para Google TV muestra las presentaciones sin usar Cast. Necesita Android TV 8 o posterior y HassCast 0.6.0 o posterior en Home Assistant.
+
+1. Abre HassCast en el televisor. Busca Home Assistant en la red local y muestra un código de 6 cifras, válido durante 5 minutos. Si no lo encuentra, escribe la IP de Home Assistant y el puerto 8786.
+2. En el panel abre **Pantallas → Añadir Google TV**, escribe el código y pon un nombre. Emparejar no inicia la reproducción.
+3. Asigna una playlist o añade la pantalla a un horario.
+
+La presentación se ve mientras la app está abierta. Si se pierde la conexión, el televisor conserva la última imagen y vuelve al punto actual al reconectar.
+
+Con el mando, OK pausa o reanuda, izquierda y derecha cambian de imagen, y arriba o abajo abre los controles. Solo afecta a ese televisor. El candado de cada fila en **Pantallas** abre **Permisos del mando**, con dos opciones independientes:
+
+- **Controlar la reproducción** permite pausar, avanzar, detener, iniciar la playlist asignada y volver al horario.
+- **Elegir playlists** permite ver la lista y cambiar la que se reproduce.
+
+Para abrir la app al encender el televisor, activa **Ajustes → Abrir al encender el televisor** en la app y concede el permiso que solicita. Algunos modelos no lo ofrecen o solo lo aplican al reiniciar. Home Assistant también puede abrirla con la integración [Android TV Remote](https://www.home-assistant.io/integrations/androidtv_remote/):
+
+```yaml
+action: remote.turn_on
+target:
+  entity_id: remote.sala
+data:
+  activity: hasscast://open
+```
+
+La conexión local no va cifrada. Usa una red de confianza y no publiques el puerto 8786 en Internet. Consulta la [política de privacidad](https://github.com/NaturalDevCR/HassCast/blob/main/docs/privacidad.md). Quitar la pantalla en el panel anula la credencial del televisor.
+
+### Pasar de Google Cast a Google TV
+
+Las pantallas Cast ya configuradas funcionan en la versión 0.6 y se retirarán en la siguiente. Para cambiar un televisor, instala la app, emparéjalo, asígnale la misma playlist, añádelo a sus horarios y quita la pantalla Cast. No uses ambas a la vez en el mismo televisor, porque iniciar Cast tapa la app.
 
 ## Fin de año
 
@@ -15,7 +46,7 @@
 4. Guarda los cambios. Para empezar más tarde usa **Programar inicio**. Para empezar ahora, en **Emisión inmediata** pulsa **Elegir pantallas**, marca los destinos y confirma con **Emitir en selección**. Ambas opciones pueden encender los televisores o cambiar la entrada al empezar.
 5. A medianoche aparece el saludo durante dos minutos. Después vuelve la presentación anterior o la agenda vigente, o se detiene la emisión si no corresponde ninguna. **Finalizar** permite volver antes. **Detener** interrumpe también la presentación y suspende el horario activo. El reinicio de la app interrumpe la cuenta atrás manual.
 
-El vídeo se genera localmente. Al iniciar, HassCast mide el rendimiento del codificador y selecciona 1280 × 720 a 24 fps, 960 × 540 a 15 fps o 640 × 360 a 10 fps. El perfil se mantiene durante toda la emisión. La app prepara hasta cinco segundos de vídeo por adelantado. Durante la emisión, la vista previa del panel baja a 4 fps para reservar recursos para los televisores. Se comparte un codificador entre todos los destinos. La emisión consume CPU y ancho de banda por receptor. Prueba con tiempo suficiente. Si el reloj del TV se retrasa, ajusta **Adelanto del vídeo en TV** de 0 a 30 segundos antes de emitir. La latencia del búfer puede variar entre receptores. La vista previa no aplica ese adelanto.
+El vídeo se genera localmente. Al iniciar, HassCast mide el rendimiento del codificador y selecciona 1280 × 720 a 24 fps, 960 × 540 a 15 fps o 640 × 360 a 10 fps. El perfil se mantiene durante toda la emisión. La app prepara hasta cinco segundos de vídeo por adelantado. Durante la emisión, la vista previa del panel baja a 4 fps para reservar recursos para los televisores. Se comparte un codificador entre todos los destinos. La emisión consume CPU y ancho de banda por receptor. Prueba con tiempo suficiente. Si el reloj del TV se retrasa, ajusta **Adelanto del vídeo en TV** de 0 a 30 segundos antes de emitir. La latencia del búfer puede variar entre receptores. La vista previa no aplica ese adelanto. El adelanto solo hace falta en las pantallas Cast. La app de Google TV corrige el retraso por sí sola.
 
 ### Programar el inicio de fin de año
 
@@ -61,7 +92,7 @@ Para editar una franja pulsa su bloque en el calendario. También puedes pausar,
 
 - Añade los receptores en la integración Google Cast de Home Assistant. En Pantallas, pulsa actualizar para volver a consultar las entidades. Solo aparecen entidades media_player de Cast. Algunos receptores pueden ser solo de audio.
 - En **Configuración** comprueba la IPv4 detectada. Si hace falta indica la IP LAN de Home Assistant OS. El puerto publicado es TCP 8786. Si lo cambias en Red de la app, ajusta también el puerto externo en HassCast. Entre VLAN, permite a los televisores llegar a esa IP y puerto. Mantén el puerto fuera de Internet. No requiere publicar el panel.
-- El puerto multimedia sirve por HTTP imágenes mediante URLs aleatorias de cinco minutos. Durante la cuenta atrás también sirve un índice HLS y segmentos temporales de vídeo con una URL aleatoria por pantalla válida durante la emisión. Quien conozca una URL puede consultar esa imagen durante ese plazo. Usa una red de confianza. Home Assistant puede registrar la URL temporal en el historial del reproductor. El token de Supervisor solo se usa en el backend.
+- El puerto multimedia sirve por HTTP imágenes mediante URLs aleatorias de cinco minutos. Durante la cuenta atrás también sirve un índice HLS y segmentos temporales de vídeo con una URL aleatoria por pantalla válida durante la emisión. Quien conozca una URL puede consultar esa imagen durante ese plazo. Usa una red de confianza. Home Assistant puede registrar la URL temporal en el historial del reproductor. El token de Supervisor solo se usa en el backend. El mismo puerto admite la conexión de los Google TV emparejados. Cada uno usa una credencial propia que se anula al quitar la pantalla. La conexión es HTTP sin cifrar, igual que las imágenes.
 - **Cast inactivo** describe la sesión Cast y no permite saber si el TV muestra otra entrada. **Estimada** refleja el reloj local. **Descarga solicitada** significa que se recibió una petición del JPEG. **Confirmada por Cast** requiere que Home Assistant informe de la URL esperada y de reproducción o pausa. Ninguna señal comprueba el panel físico.
 - Las presentaciones manuales no se reinician automáticamente al arrancar la app. La recuperación de las sesiones programadas depende del interruptor general, los horarios habilitados y las excepciones manuales.
 

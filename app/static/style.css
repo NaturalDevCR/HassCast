@@ -484,6 +484,10 @@ img {
   gap: 3px;
   flex-wrap: wrap;
 }
+.heading .tools,
+.welcome .tools {
+  gap: 8px;
+}
 .photos .tools {
   margin-top: 8px;
 }
@@ -607,6 +611,24 @@ footer {
   border-radius: 0;
   width: 100%;
   height: 100%;
+}
+.transition {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  width: 240px;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  background: black;
+}
+.transition img,
+#preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 #preview button {
   position: absolute;

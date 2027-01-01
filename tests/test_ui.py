@@ -1,3 +1,4 @@
+import asyncio
 import os
 
 import pytest
@@ -6,6 +7,7 @@ from playback import Engine
 from server import management
 from test_hasscast import FakeCast, picture
 from test_schedule import at
+from tv import Router, TvHub
 
 playwright = pytest.importorskip("playwright.async_api")
 
@@ -50,15 +52,30 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await page.locator("[name=name]").fill("Presentación")
         for i in range(2):
             await page.locator("[data-add]").nth(i).click()
+        await page.locator("[name=type]").select_option(label="Deslizar")
+        await page.locator("[name=pace]").select_option(label="Lenta")
+        await page.wait_for_function(
+            "document.querySelector('#transition').getAnimations({subtree:true}).length===2"
+        )
+        await snap("transicion")
         await press("Subir")
         await press("Guardar")
         await page.locator("#modal").wait_for(state="hidden")
+        saved = next(iter(engine.lib.config["lists"].values()))
+        assert saved["transition"] == {"type": "slide", "duration": 1500}
         await press("Fin de año")
         await press("Configurar pantallas")
         assert not await page.locator("[data-e]:checked").count()
         await press("Cancelar")
+        # Two Cast screens kept from an earlier version.
+        cast = dict(playlist="", quality="hd", group="")
+        engine.lib.save(
+            screens={e: {"name": d["name"], **cast} for e, d in engine.devices.items()}
+        )
+        await page.reload()
         await press("Pantallas")
-        await press("Elegir pantallas")
+        await page.get_by_text("se retirarán en la siguiente").wait_for()
+        await press("Configurar varias")
         await page.locator("#common").select_option(label="Presentación")
         for check in await page.locator("[data-e]").all():
             await check.check()
@@ -162,3 +179,71 @@ async def test_interface(tmp_path, width, aiohttp_server):
         assert not errors
         await browser.close()
     engine.lib.db.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+async def test_google_tv(tmp_path, width, aiohttp_server):
+    lib = Library(tmp_path / "tv.db")
+    hub = TvHub(lib)
+    engine = Engine(lib, Router(FakeCast(), hub))
+    hub.attach(engine, asyncio.Lock())
+    await engine.discover()
+    server = await aiohttp_server(management(engine, "127.0.0.1", tv=hub))
+    async with playwright.async_playwright() as pw:
+        browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL"))
+        page = await browser.new_page(viewport={"width": width, "height": 860})
+        page.set_default_timeout(3500)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(str(server.make_url("/")))
+
+        async def press(name):
+            await page.get_by_role("button", name=name, exact=True).first.click()
+
+        async def snap(title):
+            await page.screenshot(
+                path=tmp_path / f"{title}-{width}.png", full_page=True
+            )
+            assert await page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            )
+
+        await page.locator(".welcome").wait_for()
+        await snap("tv-inicio")
+        code = hub.request("Chromecast <b>")["code"]
+        await press("Añadir Google TV")
+        await page.locator("[name=name]").fill("Recepción")
+        await page.locator("[name=code]").fill(
+            "111111" if code != "111111" else "222222"
+        )
+        await press("Emparejar")
+        await page.get_by_text("Código incorrecto o caducado").wait_for()
+        await page.locator("[name=code]").fill(f"{code[:3]} {code[3:]}")
+        await snap("tv-codigo")
+        await press("Emparejar")
+        await page.locator("#modal").wait_for(state="hidden")
+        await page.get_by_text("Google TV · Chromecast <b>").wait_for()
+        screen = next(iter(engine.lib.config["screens"]))
+        await press("Permisos del mando")
+        await page.locator("[name=choose]").uncheck()
+        await snap("tv-permisos")
+        await press("Guardar")
+        await page.get_by_text("El mando no elige playlists").wait_for()
+        row = engine.lib.config["screens"][screen]
+        assert row["control"] is True and row["choose"] is False
+        await snap("tv-pantallas")
+        await press("Editar")
+        await press("Guardar selección")
+        await page.locator("#modal").wait_for(state="hidden")
+        await press("Monitoreo")
+        await page.locator(".diagnostic").wait_for()
+        await snap("tv-monitoreo")
+        await press("Pantallas")
+        await press("Quitar")
+        await page.get_by_text("tendrás que emparejarlo otra vez").wait_for()
+        await press("Confirmar")
+        await page.locator("#modal").wait_for(state="hidden")
+        assert not lib.televisions and not engine.lib.config["screens"]
+        assert not errors
+        await browser.close()
+    lib.db.close()

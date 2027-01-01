@@ -2,9 +2,10 @@
 
 import asyncio
 import time
+from datetime import datetime
 from unittest.mock import patch
 
-from countdown import PREFILL, WINDOW, Live, Scene
+from countdown import PREFILL, RESERVE, WINDOW, Live, Scene
 
 
 def test_manifest_hides_future_and_missing_segments():
@@ -22,6 +23,25 @@ def test_manifest_hides_future_and_missing_segments():
     live.origin -= 4
     assert b"part000000038.ts" not in live.manifest()
     assert live.stats()["late"] == 2
+
+
+def test_timed_manifest_covers_the_present():
+    live = Live()
+    live.complete, live.wall = 60, 1798761540.0
+    for advance in (0, 30):
+        live.config = {"advance": advance}
+        # The newest segment is five seconds ahead, plus the advance for Cast.
+        present = live.complete - RESERVE - advance
+        text = live.timed(1.5).decode()
+        moments = [
+            datetime.fromisoformat(x.split(":", 1)[1]).timestamp()
+            for x in text.splitlines()
+            if "DATE-TIME" in x
+        ]
+        assert moments[-1] == live.wall + 59 + 1.5
+        assert moments[0] < live.wall + present + 1.5 < moments[-1]
+        assert text.count("#EXTINF:") == len(moments)
+        assert "part000000059.ts" in text and "part000000060.ts" not in text
 
 
 async def test_encoder_holds_clock_through_delay():

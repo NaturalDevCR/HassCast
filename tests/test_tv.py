@@ -1,0 +1,497 @@
+import asyncio
+import hashlib
+import hmac
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+from aiohttp import ClientError, WSMsgType
+from library import Library
+from playback import Engine
+from server import management, receiver
+from test_hasscast import HEAD, A, FakeCast, prepare
+from tv import Router, TvHub
+
+PROTOCOL = json.loads(Path(__file__).with_name("tv_protocol.json").read_text())
+
+
+class House:
+    """One HassCast app with its private panel and its LAN port."""
+
+    def __init__(self, engine, hub, panel, lan, now):
+        self.engine, self.hub, self.panel, self.lan, self.now = (
+            engine,
+            hub,
+            panel,
+            lan,
+            now,
+        )
+
+    async def command(self, **data):
+        return await self.panel.post("/command", headers=HEAD, json=data)
+
+    async def pair(self, name="Sala"):
+        ask = await (await self.lan.post("/tv/pair", json={"model": "Test TV"})).json()
+        res = await self.command(action="pair_tv", code=ask["code"], name=name)
+        assert res.status == 200
+        got = await (await self.lan.get("/tv/pair/" + ask["id"])).json()
+        assert got["status"] == "approved"
+        return got["screen"], got["secret"]
+
+    async def connect(self, screen, secret, state="idle", content="", api=1):
+        ws = await self.lan.ws_connect("/tv/ws")
+        nonce = (await ws.receive_json())["nonce"]
+        proof = hmac.new(
+            secret.encode(), f"{nonce}:{screen}".encode(), hashlib.sha256
+        ).hexdigest()
+        await ws.send_json(
+            dict(
+                type="auth",
+                api=api,
+                screen=screen,
+                proof=proof,
+                state=state,
+                content=content,
+            )
+        )
+        return ws
+
+
+async def expect(ws, kind):
+    async with asyncio.timeout(4):
+        while True:
+            data = await ws.receive_json()
+            if data["type"] == kind:
+                assert data.keys() == PROTOCOL["server"][kind].keys()
+                return data
+
+
+async def closed(ws):
+    async with asyncio.timeout(4):
+        while (await ws.receive()).type not in (
+            WSMsgType.CLOSE,
+            WSMsgType.CLOSING,
+            WSMsgType.CLOSED,
+        ):
+            pass
+
+
+async def until(condition):
+    async with asyncio.timeout(4):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+@pytest.fixture
+async def house(tmp_path, aiohttp_client):
+    lib = Library(tmp_path / "tv.db")
+    hub = TvHub(lib)
+    engine = Engine(lib, Router(FakeCast(), hub))
+    now = [1000.0]
+    engine.monotonic = hub.monotonic = lambda: now[0]
+    lan = await aiohttp_client(receiver(engine, hub.attach(engine, asyncio.Lock())))
+    await engine.discover()
+    engine.player.calls = engine.player.cast.calls
+    await prepare(engine, aiohttp_client)
+    panel = await aiohttp_client(management(engine, "127.0.0.1", tv=hub))
+    yield House(engine, hub, panel, lan, now)
+    lib.db.close()
+
+
+async def test_pairing_requires_code_from_the_panel(house):
+    hello = await (await house.lan.get("/tv/hello")).json()
+    assert hello == {"app": "hasscast", "api": {"min": 1, "max": 1}}
+    ask = await (await house.lan.post("/tv/pair", json={"model": "X"})).json()
+    assert len(ask["code"]) == 6 and ask["expires_in"] == 300
+    path = "/tv/pair/" + ask["id"]
+    assert await (await house.lan.get(path)).json() == {"status": "pending"}
+    wrong = "000000" if ask["code"] != "000000" else "111111"
+    assert (
+        await house.command(action="pair_tv", code=wrong, name="Sala")
+    ).status == 400
+    # An invalid name must not consume the code.
+    assert (
+        await house.command(action="pair_tv", code=ask["code"], name="")
+    ).status == 400
+    res = await house.command(action="pair_tv", code=ask["code"], name="Sala")
+    data = await res.json()
+    first = await (await house.lan.get(path)).json()
+    # A lost response can be repeated until the television connects.
+    assert first == await (await house.lan.get(path)).json()
+    screen = first["screen"]
+    assert data["screens"][screen]["name"] == "Sala"
+    assert screen in data["devices"] and data["status"][screen]["mode"] == "stopped"
+    assert first["secret"] not in json.dumps(data)
+    assert data["status"][screen]["last_error"] is None
+    assert (
+        await house.command(action="pair_tv", code=ask["code"], name="Otra")
+    ).status == 400
+    await expect(await house.connect(screen, first["secret"]), "welcome")
+    assert (await house.lan.get(path)).status == 404
+
+
+async def test_pairing_limits_and_expiry(house):
+    asks = [
+        await (await house.lan.post("/tv/pair", json={"model": "X"})).json()
+        for _ in range(5)
+    ]
+    assert len({a["code"] for a in asks}) == 5
+    assert (await house.lan.post("/tv/pair", json={"model": "X"})).status == 429
+    house.now[0] += 301
+    assert (await house.lan.get("/tv/pair/" + asks[0]["id"])).status == 404
+    assert (
+        await house.command(action="pair_tv", code=asks[0]["code"], name="Sala")
+    ).status == 400
+    ask = await (await house.lan.post("/tv/pair", json={"model": "X"})).json()
+    wrong = "000000" if ask["code"] != "000000" else "111111"
+    for _ in range(10):
+        await house.command(action="pair_tv", code=wrong, name="Sala")
+    # Even the right code waits after too many mistakes.
+    assert (
+        await house.command(action="pair_tv", code=ask["code"], name="Sala")
+    ).status == 400
+    house.now[0] += 61
+    assert (
+        await house.command(action="pair_tv", code=ask["code"], name="Sala")
+    ).status == 200
+
+
+async def test_bad_pairing_requests(house):
+    assert (await house.lan.post("/tv/pair", data=b"{")).status == 400
+    assert (await house.lan.post("/tv/pair", json=[])).status == 400
+    assert (await house.lan.post("/tv/pair", data=b"x" * 9000)).status == 413
+    assert (await house.lan.get("/tv/pair/unknown")).status == 404
+
+
+async def test_authentication(house):
+    screen, secret = await house.pair()
+    for args in (
+        (screen, "wrong"),
+        ("tv:unknown", secret),
+        (A, secret),
+    ):
+        ws = await house.connect(*args)
+        assert (await expect(ws, "error"))["code"] == "auth"
+        await closed(ws)
+    ws = await house.connect(screen, secret, api=99)
+    assert (await expect(ws, "error"))["code"] == "version"
+    ws = await house.lan.ws_connect("/tv/ws")
+    await ws.receive_json()
+    await ws.send_str("not json")
+    await closed(ws)
+    assert not house.hub.links
+    old = await house.connect(screen, secret)
+    await expect(old, "welcome")
+    new = await house.connect(screen, secret)
+    await expect(new, "welcome")
+    await closed(old)
+    await asyncio.sleep(0.05)
+    assert screen in house.hub.links
+
+
+async def test_television_and_cast_share_a_playlist(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    session = (await expect(ws, "welcome"))["session"]
+    pid = next(iter(e.lib.config["lists"]))
+    await e.control(dict(command="play", targets=[A, screen], playlist=pid))
+    assert e.sessions[A].epoch == e.sessions[screen].epoch
+    assert [c[0] for c in e.player.cast.calls] == [A]
+    show = await expect(ws, "show")
+    items = [i["id"] for i in e.lib.config["lists"][pid]["items"]]
+    assert [show["image"]["id"], show["next"]["id"]] == items
+    for row in (show["image"], show["next"]):
+        assert (await house.lan.get(row["path"])).status == 404
+        r = await house.lan.get(row["path"], headers={"X-HassCast-Session": session})
+        assert r.status == 200 and r.content_type == "image/jpeg"
+    assert not e.snapshot()["status"][screen]["confirmed"]
+    await ws.send_json(
+        {"type": "state", "state": "playing", "content": show["content"]}
+    )
+    await until(lambda: e.snapshot()["status"][screen]["confirmed"])
+    house.now[0] += 12
+    await e.tick(screen)
+    after = await expect(ws, "show")
+    assert after["image"] == show["next"] and after["next"] == show["image"]
+    await e.control(dict(command="stop", targets=[screen]))
+    await expect(ws, "stop")
+    assert screen not in e.sessions and A in e.sessions
+    r = await house.lan.get(
+        show["image"]["path"], headers={"X-HassCast-Session": session}
+    )
+    assert r.status == 404
+
+
+async def test_images_outside_the_session_are_private(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    headers = {"X-HassCast-Session": (await expect(ws, "welcome"))["session"]}
+    one, two = e.lib.images
+    await e.control(
+        dict(command="image", targets=[screen], image=one, duration=60),
+    )
+    show = await expect(ws, "show")
+    assert show["next"] is None
+    rev = e.lib.images[two]["rev"]
+    for path in (
+        f"/tv/image/{two}/hd?v={rev}",
+        f"/tv/image/{one}/hd?v=old",
+        f"/tv/image/{one}/raw?v={e.lib.images[one]['rev']}",
+    ):
+        assert (await house.lan.get(path, headers=headers)).status == 404
+
+
+async def test_offline_television_resumes_on_reconnect(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    pid = next(iter(e.lib.config["lists"]))
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    assert e.errors[screen] and screen in e.retry
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    await e.tick(screen)
+    show = await expect(ws, "show")
+    assert screen not in e.errors
+    await ws.send_json(
+        {"type": "state", "state": "playing", "content": show["content"]}
+    )
+    await until(lambda: e.devices[screen]["content"])
+    await ws.close()
+    await until(lambda: e.devices[screen]["state"] == "unavailable")
+    # A short drop keeps the picture. The server must not send it again.
+    ws = await house.connect(screen, secret, "playing", show["content"])
+    await expect(ws, "welcome")
+    await e.tick(screen)
+    assert e.last[screen] == show["content"]
+
+
+async def test_picture_from_a_previous_run_is_cleared(house):
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret, "playing", "http://old/cast/x.jpg")
+    await expect(ws, "welcome")
+    # It is a leftover, not foreign content that should block HassCast.
+    assert house.engine.devices[screen]["state"] == "idle"
+    await asyncio.sleep(1.2)
+    assert house.hub.links[screen].content
+    house.now[0] += 4
+    await expect(ws, "stop")
+
+
+async def test_countdown_and_local_pause(house, monkeypatch):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    wall = [e.countdown_event()["midnight"] - 60]
+    e.clock = lambda: wall[0]
+
+    async def start(*args):
+        e.live.sequence = 1
+
+    monkeypatch.setattr(e.live, "start", start)
+    monkeypatch.setattr(type(e.live), "running", True)
+    await e.control(dict(command="countdown", targets=[screen]))
+    live = await expect(ws, "countdown")
+    assert live["path"] == urlsplit(live["content"]).path
+    assert live["path"].endswith("/index.m3u8")
+    await ws.send_json({"type": "state", "state": "paused", "content": live["content"]})
+    await until(lambda: e.devices[screen]["state"] == "paused")
+    house.now[0] += 40
+    await e.tick(screen)
+    assert e.last[screen] == live["content"] and screen not in e.errors
+
+
+async def test_local_control_only_affects_its_own_screen(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    pid = next(iter(e.lib.config["lists"]))
+    status = await expect(ws, "status")
+    assert status["control"] and len(status["playlists"]) == 2
+    await e.control(dict(command="play", targets=[A]))
+    await ws.send_json(
+        {"type": "command", "command": "play", "playlist": pid, "targets": [A]}
+    )
+    await expect(ws, "show")
+    await ws.send_json({"type": "command", "command": "pause", "targets": [A]})
+    await until(lambda: e.sessions[screen].paused is not None)
+    assert e.sessions[A].paused is None
+    for bad in ("image", "countdown", "sync", "select", "suspend", "delete", None, []):
+        await ws.send_json({"type": "command", "command": bad})
+        assert (await expect(ws, "error"))["code"] == "rejected"
+    await ws.send_json({"type": "command", "command": "play", "playlist": "nope"})
+    assert (await expect(ws, "error"))["message"] == "Selecciona una playlist."
+
+
+async def test_panel_sets_each_permission_on_its_own(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    other, _ = await house.pair("Cocina")
+    ws = await house.connect(screen, secret)
+    status = await expect(ws, "status")
+    assert status["control"] and status["choose"] and not status["assigned"]
+    pid = next(iter(e.lib.config["lists"]))
+
+    async def allow(control, choose):
+        r = await house.command(
+            action="tv_access", id=screen, control=control, choose=choose
+        )
+        assert r.status == 200
+        while True:
+            # Earlier commands may have left older reports in the queue.
+            status = await expect(ws, "status")
+            if (status["control"], status["choose"]) == (control, choose):
+                return status
+
+    async def order(command, **data):
+        await ws.send_json({"type": "command", "command": command, **data})
+
+    # Choose a playlist, but not pause it.
+    await allow(False, True)
+    await order("play", playlist=pid)
+    await expect(ws, "show")
+    await order("pause")
+    assert (await expect(ws, "error"))["code"] == "disabled"
+    assert e.sessions[screen].paused is None
+    # Pause it, but not choose another one. Only the current name is shared.
+    status = await allow(True, False)
+    assert [p["id"] for p in status["playlists"]] == [pid] and status["assigned"]
+    await order("pause")
+    await until(lambda: e.sessions[screen].paused is not None)
+    await order("play", playlist=pid)
+    assert (await expect(ws, "error"))["code"] == "disabled"
+    await order("stop")
+    await until(lambda: screen not in e.sessions)
+    await order("play")
+    await until(lambda: screen in e.sessions)
+    await allow(False, False)
+    await order("stop")
+    assert (await expect(ws, "error"))["code"] == "disabled"
+    # Editing the screen in the panel must not silently restore a permission.
+    row = {"name": "Entrada", "playlist": pid, "quality": "hd", "group": ""}
+    await house.command(action="assign", screens={screen: row})
+    saved = e.lib.config["screens"]
+    assert saved[screen]["control"] is saved[screen]["choose"] is False
+    assert saved[other]["control"] is saved[other]["choose"] is True
+    for bad in (dict(id=A, control=True, choose=True), dict(id=screen, control=1)):
+        bad = {"choose": True, **bad}
+        assert (await house.command(action="tv_access", **bad)).status == 400
+
+
+async def test_restarted_app_continues_at_once(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    pid = next(iter(e.lib.config["lists"]))
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    show = await expect(ws, "show")
+    await ws.send_json(
+        {"type": "state", "state": "playing", "content": show["content"]}
+    )
+    await until(lambda: e.devices[screen]["state"] == "playing")
+    house.now[0] += 11
+    # The app starts again before the server notices that it was gone.
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    await until(lambda: e.devices[screen]["state"] == "idle")
+    await e.tick(screen)
+    await expect(ws, "show")
+    assert screen not in e.errors
+
+
+async def test_transition_belongs_to_the_playlist(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    pid, old = next(iter(e.lib.config["lists"].items()))
+    change = {"type": "wipe", "duration": 1500}
+    data = {**old, "action": "playlist"}
+    for bad in (
+        {"type": "spin", "duration": 800},
+        {"type": "fade", "duration": 9000},
+        {"type": "fade", "duration": True},
+        "fade",
+    ):
+        assert (await house.command(**{**data, "transition": bad})).status == 400
+    assert (await house.command(**{**data, "transition": change})).status == 200
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    assert (await expect(ws, "show"))["transition"] == change
+    # Playlists saved by earlier versions have no transition.
+    lists = e.lib.config["lists"]
+    del lists[pid]["transition"]
+    e.lib.save(lists=lists)
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    assert (await expect(ws, "show"))["transition"]["type"] == "fade"
+
+
+async def test_remove_revokes_access(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    assert (await house.command(action="remove", id=screen)).status == 200
+    await expect(ws, "revoked")
+    await closed(ws)
+    assert screen not in e.lib.televisions and screen not in e.devices
+    ws = await house.connect(screen, secret)
+    assert (await expect(ws, "error"))["code"] == "auth"
+
+
+async def test_credentials_persist(house, tmp_path):
+    screen, secret = await house.pair()
+    lib = Library(tmp_path / "tv.db")
+    assert lib.televisions[screen]["secret"] == secret
+    lib.db.close()
+
+
+async def test_cast_outage_does_not_hide_televisions(house):
+    e = house.engine
+    screen, secret = await house.pair()
+
+    async def fail():
+        raise ClientError
+
+    e.player.cast.discover = fail
+    e.devices.clear()
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    await e.discover()
+    assert e.discovery_error and e.devices[screen]["state"] == "idle"
+
+
+async def test_running_engine_survives_a_television_restart(house):
+    """The whole loop, without calling tick by hand."""
+    e = house.engine
+    screen, secret = await house.pair()
+    loop = asyncio.create_task(e.run())
+    try:
+        ws = await house.connect(screen, secret)
+        pid = next(iter(e.lib.config["lists"]))
+        await e.control(dict(command="play", targets=[screen], playlist=pid))
+        first = await expect(ws, "show")
+        for _ in range(3):
+            await ws.send_json(
+                {"type": "state", "state": "playing", "content": first["content"]}
+            )
+            await until(lambda: e.snapshot()["status"][screen]["confirmed"])
+            house.now[0] += 12
+            second = await expect(ws, "show")
+            assert second["image"] == first["next"]
+            first = second
+        await ws.close()
+        await until(lambda: e.devices[screen]["state"] == "unavailable")
+        house.now[0] += 6
+        await until(lambda: screen in e.retry)
+        # The app starts again with a blank screen, well before the retry is due.
+        ws = await house.connect(screen, secret)
+        again = await expect(ws, "show")
+        assert again["content"] != first["content"]
+        assert screen not in e.errors
+        assert not e.player.cast.calls
+    finally:
+        loop.cancel()
+        await asyncio.gather(loop, return_exceptions=True)

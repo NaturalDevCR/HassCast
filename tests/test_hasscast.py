@@ -112,9 +112,12 @@ async def prepare(engine, aiohttp_client):
         e: dict(name=e, playlist=pid)
         for e, pid in zip([A, B], engine.lib.config["lists"], strict=True)
     }
-    r = await client.post(
-        "/command", headers=HEAD, json={"action": "assign", "screens": screens}
-    )
+    command = dict(headers=HEAD, json={"action": "assign", "screens": screens})
+    # New televisions need the app. Cast screens from earlier versions still work.
+    assert (await client.post("/command", **command)).status == 400
+    cast = dict(playlist="", quality="hd", group="")
+    engine.lib.save(screens={e: {"name": e, **cast} for e in screens})
+    r = await client.post("/command", **command)
     assert r.status == 200
     assert not engine.player.calls
     return client

@@ -78,6 +78,11 @@ class HomeAssistant:
         )
 
 
+def television(entity):
+    """Google TV screens use their own id. Cast screens use the HA entity id."""
+    return entity.startswith("tv:")
+
+
 def private_host(value):
     if not value:
         return ""

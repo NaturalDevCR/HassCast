@@ -11,7 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError
-from cast import Player, busy, owned
+from cast import Player, busy, owned, television
 from countdown import CELEBRATION, Live, target
 from monitor import ACTIONS, synchronization
 from schedule import Window, resolve
@@ -52,6 +52,12 @@ class Timeline:
                 return pos, self.playlist["items"][self.order[pos]]["id"], length - t
             t -= length
         raise RuntimeError("Tiempo de reproducción inválido")
+
+    def upcoming(self, now):
+        """The next picture, or None when the same one stays on screen."""
+        pos = (self.current(now)[0] + 1) % len(self.order)
+        item = self.playlist["items"][self.order[pos]]["id"]
+        return item if len(self.order) > 1 else None
 
     def move(self, action, now):
         self.adjusted = True
@@ -204,6 +210,17 @@ class Engine:
             ticket.fetched = True
             self.history.mark(ticket.event, self.clock())
 
+    def kind(self, e):
+        return "Televisor" if television(e) else "Entidad Cast"
+
+    def wake(self, e):
+        """A receiver is back. Retry now instead of waiting for the next attempt."""
+        if e in self.retry:
+            self.retry[e] = self.monotonic()
+        if self.devices.get(e, {}).get("content") != self.last.get(e):
+            # It restarted without the picture, nobody interrupted the session.
+            self.last.pop(e, None)
+
     async def refresh(self, e):
         try:
             s = await self.player.state(e)
@@ -218,9 +235,9 @@ class Engine:
         offline = ("unavailable", "unknown")
         self.observed[e] = self.clock()
         if s["state"] in offline and prior not in offline:
-            self.event(e, "error", "Entidad Cast sin conexión")
+            self.event(e, "error", self.kind(e) + " sin conexión")
         elif prior in offline and s["state"] not in offline:
-            self.event(e, "recovery", "Entidad Cast disponible")
+            self.event(e, "recovery", self.kind(e) + " disponible")
         ticket = self.tickets.get(s["content"])
         if (
             ticket
@@ -300,6 +317,7 @@ class Engine:
             history_version=self.history.version,
             **self.lib.config,
             images=self.lib.images,
+            televisions={e: t["model"] for e, t in self.lib.televisions.items()},
             status=status,
             base=self.base,
             devices={
@@ -452,7 +470,7 @@ class Engine:
             if not self.base:
                 raise ValueError("Configura la IP local de Home Assistant.")
             if any(e not in self.devices for e in targets):
-                raise ValueError("Actualiza los dispositivos Cast.")
+                raise ValueError("Actualiza la lista de dispositivos.")
         live_event = None
         if action == "countdown":
             live_event = self.countdown_event()
@@ -682,7 +700,7 @@ class Engine:
             ):
                 return
             if not self.base or e not in self.devices:
-                self.defer(e, "Sin dirección local o entidad Cast.")
+                self.defer(e, "Sin dirección local o dispositivo disponible.")
                 return
             state = await self.refresh(e)
             if self.sessions.get(e) is not session:
@@ -711,12 +729,16 @@ class Engine:
                 if now < previous.created + 10:
                     return
                 if not self.failures.get(e):
-                    self.defer(e, "Sesión Cast interrumpida.")
+                    self.defer(e, "Sesión interrumpida.")
                     return
             elif not changed(now):
                 stale = state["content"] != self.last.get(e)
-                if event and (
-                    not previous.last_fetch or now - previous.last_fetch > 25
+                # A television may pause the countdown on its own.
+                local_pause = television(e) and state["state"] == "paused"
+                if (
+                    event
+                    and not local_pause
+                    and (not previous.last_fetch or now - previous.last_fetch > 25)
                 ):
                     stale = True
                 if not stale and (
@@ -793,7 +815,12 @@ class Engine:
                     self.event(e, "recovery", "Envío recuperado", item)
                 self.clear_retry(e)
             except (ClientError, TimeoutError, ValueError):
-                self.defer(e, "Home Assistant no confirmó el envío.")
+                self.defer(
+                    e,
+                    "El televisor no recibió el envío."
+                    if television(e)
+                    else "Home Assistant no confirmó el envío.",
+                )
 
     async def run(self):
         tasks = {}

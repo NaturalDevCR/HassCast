@@ -8,7 +8,7 @@ from aiohttp import ThreadedResolver, web
 from bridge import integration
 from homeassistant import bootstrap, core, loader
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.helpers import service
+from homeassistant.helpers import device_registry, service
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 from library import Library
 from playback import Engine
@@ -196,10 +196,28 @@ async def main():
             assert not lib.config["holds"]
             descriptions = await service.async_get_all_descriptions(hass)
             assert "hasscast" in descriptions and len(descriptions["hasscast"]) == 13
+            attributes = hass.states.get("media_player.hasscast_lobby").attributes
+            assert attributes["cast_entity"] == "media_player.b"
+            # A Google TV screen gets the same entities, without a Cast entity.
+            lib.save(
+                screens={
+                    **lib.config["screens"],
+                    "tv:1": dict(name="Entrada", playlist="", group="", quality="hd"),
+                }
+            )
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert len(ids()) == 26
+            attributes = hass.states.get("media_player.hasscast_entrada").attributes
+            assert "cast_entity" not in attributes
+            device = device_registry.async_get(hass).async_get_device_by_identifier(
+                ("hasscast", f"{entry.entry_id}:tv:1"), entry.entry_id
+            )
+            assert device.model == "Google TV"
             calls = list(cast.calls)
             assert await hass.config_entries.async_reload(entry.entry_id)
             await hass.async_block_till_done()
-            assert len(ids()) == 19 and cast.calls == calls
+            assert len(ids()) == 26 and cast.calls == calls
             assert await hass.config_entries.async_unload(entry.entry_id)
             print("HASSCAST CORE SMOKE OK")
     finally:

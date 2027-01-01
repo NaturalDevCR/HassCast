@@ -9,16 +9,17 @@ from pathlib import Path
 import bridge
 import countdown
 from aiohttp import ClientSession, ClientTimeout, web
-from cast import HomeAssistant, private_host
+from cast import HomeAssistant, private_host, television
 from library import Library, label, render
 from playback import Engine, Timeline
 from schedule import validate
+from tv import Router, TvHub
 
 STATIC = Path(__file__).parent / "static"
 MAX = 20 * 1024 * 1024
 
 
-def management(engine, trusted="172.30.32.2", mutex=None):
+def management(engine, trusted="172.30.32.2", mutex=None, tv=None):
     lib = engine.lib
     mutex = mutex or asyncio.Lock()
     processing = asyncio.Semaphore(1)
@@ -280,7 +281,11 @@ def management(engine, trusted="172.30.32.2", mutex=None):
                     raise ValueError("Selecciona al menos un televisor.")
                 for i, row in d["screens"].items():
                     if i not in engine.devices and i not in screens:
-                        raise ValueError("Selecciona una entidad Cast disponible.")
+                        raise ValueError("Selecciona una pantalla disponible.")
+                    if i not in screens:
+                        raise ValueError(
+                            "Instala HassCast en el televisor y añádelo como Google TV."
+                        )
                     if row["playlist"] and row["playlist"] not in lists:
                         raise ValueError("Playlist no válida.")
                     if (
@@ -295,7 +300,34 @@ def management(engine, trusted="172.30.32.2", mutex=None):
                         "playlist": row["playlist"],
                         "quality": "uhd" if row.get("quality") == "uhd" else "hd",
                         "group": row.get("group", "").strip()[:60],
+                        **(
+                            {k: screens[i].get(k, True) for k in ("control", "choose")}
+                            if television(i)
+                            else {}
+                        ),
                     }
+                lib.save(screens=screens)
+            elif action == "pair_tv":
+                name = label(d["name"])
+                i = tv.approve(d["code"])
+                screens[i] = {
+                    "name": name,
+                    "playlist": "",
+                    "quality": "hd",
+                    "group": "",
+                    "control": True,
+                    "choose": True,
+                }
+                lib.save(screens=screens)
+                # It connects next. Do not record its first wait as an error.
+                engine.devices[i] = {"name": name, "state": "unavailable"}
+            elif action == "tv_access":
+                access = {k: d[k] for k in ("control", "choose")}
+                if i not in lib.televisions or any(
+                    type(v) is not bool for v in access.values()
+                ):
+                    raise ValueError("Selecciona un Google TV emparejado.")
+                screens[i] = {**screens[i], **access}
                 lib.save(screens=screens)
             elif action == "remove":
                 if (
@@ -316,6 +348,8 @@ def management(engine, trusted="172.30.32.2", mutex=None):
                 del screens[i]
                 lib.save(screens=screens, holds=[e for e in cfg["holds"] if e != i])
                 engine.expire(i)
+                if i in lib.televisions:
+                    await tv.revoke(i)
             elif action == "control":
                 await engine.control(d)
             else:
@@ -340,7 +374,7 @@ def management(engine, trusted="172.30.32.2", mutex=None):
     return app
 
 
-def receiver(engine):
+def receiver(engine, tv=None):
     async def serve(request):
         ticket = engine.tickets.get(engine.base + request.path)
         if (
@@ -394,10 +428,18 @@ def receiver(engine):
         if request.method == "OPTIONS":
             return web.Response(status=204, headers=headers)
         try:
-            if index:
+            timed = television(ticket.entity)
+            if index and timed:
+                try:
+                    shift = float(request.query.get("shift", 0))
+                    data = live.timed(shift)
+                except (ValueError, OverflowError, OSError):
+                    raise web.HTTPBadRequest() from None
+            elif index:
                 data = live.manifest()
             else:
-                if len(part) != 16 or int(part[4:-3]) >= live.edge():
+                end = live.complete if timed else live.edge()
+                if len(part) != 16 or int(part[4:-3]) >= end:
                     raise web.HTTPNotFound()
                 data = await asyncio.to_thread((live.folder / part).read_bytes)
         except FileNotFoundError:
@@ -410,7 +452,10 @@ def receiver(engine):
             headers=headers,
         )
 
-    app = web.Application()
+    app = web.Application(client_max_size=4096)
+    if tv:
+        app.add_routes(tv.routes())
+        app.on_shutdown.append(tv.shutdown)
     route = "/cast/{secret}/{part:index[.]m3u8|part[0-9]+[.]ts}"
     app.router.add_get(route, stream)
     app.router.add_options(route, stream)
@@ -426,13 +471,15 @@ async def main():
         headers={"Authorization": "Bearer " + os.environ["SUPERVISOR_TOKEN"]},
         timeout=ClientTimeout(total=12),
     ) as http:
-        engine = Engine(lib, HomeAssistant(http))
+        tv = TvHub(lib)
+        engine = Engine(lib, Router(HomeAssistant(http), tv))
         runners = []
         mutex = asyncio.Lock()
+        tv.attach(engine, mutex)
         key = secrets.token_urlsafe(32)
         for app, port in [
-            (management(engine, mutex=mutex), 8099),
-            (receiver(engine), 8786),
+            (management(engine, mutex=mutex, tv=tv), 8099),
+            (receiver(engine, tv), 8786),
             (bridge.integration(engine, mutex, key), bridge.PORT),
         ]:
             runner = web.AppRunner(app, access_log=None)
