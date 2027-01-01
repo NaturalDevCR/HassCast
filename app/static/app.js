@@ -39,6 +39,27 @@ const pages = [
 ];
 const img = (id, kind = "thumb") =>
   `<img loading="lazy" alt="${esc(data.images[id]?.name)}" src="image/${id}/${kind}?v=${data.images[id]?.rev}">`;
+const clip = (id) => data.images[id]?.video;
+const usable = (i) => !i.video || i.video.ready;
+// What an element lasts inside a playlist, in seconds.
+const lasts = (x, p) => x.duration || clip(x.id)?.duration || p.duration;
+const clock = (s) => {
+  s = Math.round(s);
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    (s >= 3600
+      ? Math.floor(s / 3600) + ":" + pad(Math.floor(s / 60) % 60)
+      : Math.floor(s / 60)) +
+    ":" +
+    pad(s % 60)
+  );
+};
+const bytes = (n) =>
+  n >= 1e9
+    ? (n / 1e9).toFixed(1) + " GB"
+    : Math.max(1, Math.round(n / 1e6)) + " MB";
+const outdated = (e) =>
+  data.devices[e]?.video === false && data.devices[e].state !== "unavailable";
 const opt = (value, name, sel) =>
   `<option value="${esc(value)}" ${value === sel ? "selected" : ""}>${esc(name)}</option>`;
 const listOpts = (pid, empty = "Sin asignar") =>
@@ -127,7 +148,7 @@ async function api(path, body) {
     throw Error(
       (await r.json().catch(() => ({}))).error ||
         (r.status === 413
-          ? "La imagen supera los 20 MB."
+          ? "El archivo es demasiado grande."
           : "No se pudo completar la operación."),
     );
   update(await r.json());
@@ -199,18 +220,19 @@ function card([e, s]) {
       : "Estimada";
   return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
  <div class="display">${id ? img(id) : icon("monitor")}<span>${st.mode === "stopped" ? (id ? "Vista previa" : "Sin contenido") : st.mode === "paused" ? "En pausa" : detail}</span></div>
- <div class="row"><div><b>${esc(st.countdown ? "Cuenta atrás" : st.temporary ? "Imagen temporal" : p?.name || "Sin playlist")}</b><small>${esc(st.countdown ? data.new_year?.zone : data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
+ <div class="row"><div><b>${esc(st.countdown ? "Cuenta atrás" : st.temporary ? "Contenido temporal" : p?.name || "Sin playlist")}</b><small>${esc(st.countdown ? data.new_year?.zone : data.images[id]?.name || "Asigna una playlist para empezar")}</small></div>${id ? ib("view", "expand", "Ampliar", id) : ""}</div>
  ${st.rule && data.rules[st.rule] ? `<small>Horario · ${esc(data.rules[st.rule].name)}</small>` : ""}
  ${data.automatic && data.holds.includes(e) ? "<small>Programación suspendida para esta pantalla</small>" : ""}
  ${data.automatic && val(data.rules).some((r) => r.targets.includes(e)) ? btn("follow", "calendar-days", "Volver al horario", e, "ghost") : ""}
- ${st.error ? `<p class="warn">${esc(st.error)}</p>` : ""}${tools(e)}</article>`;
+ ${outdated(e) && p?.items.some((x) => clip(x.id)) ? '<p class="warn">Actualiza la app HassCast de este televisor para ver vídeos. Ahora muestra una imagen fija.</p>' : ""}
+	 ${st.error ? `<p class="warn">${esc(st.error)}</p>` : ""}${tools(e)}</article>`;
 }
 function welcome() {
   const steps = [
     [
       "images",
-      "Sube tus imágenes",
-      "JPG, PNG o WebP",
+      "Sube imágenes y vídeos",
+      "También desde Home Assistant",
       2,
       keys(data.images).length,
     ],
@@ -275,26 +297,39 @@ function screens() {
       ? groupControls() +
         entries(data.screens)
           .filter(([, s]) => !group || s.group === group)
-          .map(
-            ([e, s]) =>
-              !isTv(e)
-                ? `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small></div></div><div class="tools">${retired(e)}</div></article>`
-                : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || "Sin grupo")}</span><b>${esc(data.lists[s.playlist]?.name || "Sin playlist")}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", "Permisos del mando", e) + ib("assign", "pencil", "Editar", e) + ib("remove", "trash-2", "Quitar", e)}</div></article>`,
+          .map(([e, s]) =>
+            !isTv(e)
+              ? `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small></div></div><div class="tools">${retired(e)}</div></article>`
+              : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || "Sin grupo")}</span><b>${esc(data.lists[s.playlist]?.name || "Sin playlist")}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", "Permisos del mando", e) + ib("assign", "pencil", "Editar", e) + ib("remove", "trash-2", "Quitar", e)}</div></article>`,
           )
           .join("")
       : empty(
           "monitor",
           "Añade tu primer televisor",
           "Abre la app HassCast en el televisor y escribe aquí el código que muestra. Emparejar no inicia la reproducción.",
-          btn(
-            "pair_tv",
-            "tv",
-            "Añadir Google TV",
-            "",
-            "secondary",
-          ),
+          btn("pair_tv", "tv", "Añadir Google TV", "", "secondary"),
         ))
   );
+}
+function summary() {
+  const all = val(data.images),
+    videos = all.filter((i) => i.video).length,
+    photos = all.length - videos;
+  return `${photos} ${photos === 1 ? "imagen" : "imágenes"} · ${videos} ${videos === 1 ? "vídeo" : "vídeos"}`;
+}
+function mark({ video: v }) {
+  if (!v) return "";
+  return `<span class="mark">${icon("film")}${v.duration ? clock(v.duration) : ""}${v.uhd && v.width >= 3800 ? " · 4K" : ""}</span>`;
+}
+function condition({ video: v }) {
+  if (!v) return "";
+  if (v.pending)
+    return `<small>Preparando · ${v.progress} %</small><progress max="100" value="${v.progress}"></progress>`;
+  if (v.missing)
+    return '<small class="warn">Falta el archivo. Usa Reemplazar para recuperarlo.</small>';
+  if (v.error) return `<small class="warn">${esc(v.error)}</small>`;
+  if (v.height > 1080 && !v.uhd) return "<small>Se muestra en Full HD</small>";
+  return "";
 }
 function library() {
   const cats = [
@@ -308,16 +343,17 @@ function library() {
   return (
     head(
       "Biblioteca",
-      `${keys(data.images).length} imágenes guardadas en este dispositivo`,
-      btn("upload", "image-plus", "Subir imágenes", "", "primary"),
+      summary(),
+      btn("local", "folder", "Añadir desde Home Assistant", "", "secondary") +
+        btn("upload", "cloud-upload", "Subir archivos", "", "primary"),
     ) +
-    `<button id="drop" data-act="upload">${icon("cloud-upload")} Arrastra aquí tus imágenes <small>JPG, PNG o WebP · 20 MB por archivo</small></button>
+    `<button id="drop" data-act="upload">${icon("cloud-upload")} Arrastra aquí imágenes y vídeos <small>JPG, PNG, WebP, AVIF o HEIC hasta 20 MB · MP4, MOV, MKV, WebM, AVI y más hasta 4 GB</small></button>
  ${cats.length ? `<select id="category" aria-label="Categoría">${opt("", "Todas las categorías", category) + cats.map((c) => opt(c, c, category)).join("")}</select>` : ""}
  <div class="grid photos">${val(data.images)
    .filter((i) => !category || category === i.category)
    .map(
      (i) =>
-       `<article><button class="photo" data-act="view" data-id="${i.id}">${img(i.id)}</button><b>${esc(i.name)}</b><small>${esc(i.category || "Sin categoría")}</small><div class="tools">${ib("edit_image", "pencil", "Editar", i.id) + ib("replace", "refresh-cw", "Reemplazar", i.id) + ib("delete_image", "trash-2", "Eliminar", i.id)}</div></article>`,
+       `<article><button class="photo" data-act="view" data-id="${i.id}">${img(i.id)}${mark(i)}</button><b>${esc(i.name)}</b><small>${esc(i.category || "Sin categoría")}</small>${condition(i)}<div class="tools">${ib("edit_image", "pencil", "Editar", i.id)}${i.video?.pending ? ib("cancel_video", "x", "Cancelar preparación", i.id) : ib("replace", "refresh-cw", "Reemplazar", i.id) + ib("delete_image", "trash-2", "Eliminar", i.id)}</div></article>`,
    )
    .join("")}</div>`
   );
@@ -326,20 +362,20 @@ function playlists() {
   return (
     head(
       "Playlists",
-      "Organiza secuencias en bucle y ajusta sus tiempos.",
+      "Combina imágenes y vídeos y ajusta sus tiempos.",
       btn("playlist", "plus", "Nueva playlist", "", "primary"),
     ) +
     (keys(data.lists).length
       ? `<div class="grid photos">${val(data.lists)
           .map(
             (p) =>
-              `<article><button class="photo" data-act="preview" data-id="${p.id}">${img(p.items[0].id)}${icon("circle-play")}</button><b>${esc(p.name)}</b><small>${p.items.length} imágenes · ${p.items.reduce((a, x) => a + (x.duration || p.duration), 0)} s · ${p.shuffle ? "Aleatoria" : "En orden"} · ${transitions[transitionOf(p).type]}</small><div class="tools">${ib("playlist", "pencil", "Editar", p.id) + ib("preview", "eye", "Previsualizar", p.id) + ib("duplicate", "copy", "Duplicar", p.id) + ib("delete_playlist", "trash-2", "Eliminar", p.id)}</div></article>`,
+              `<article><button class="photo" data-act="preview" data-id="${p.id}">${img(p.items[0].id)}${icon("circle-play")}</button><b>${esc(p.name)}</b><small>${p.items.length} ${p.items.length === 1 ? "elemento" : "elementos"} · ${clock(p.items.reduce((a, x) => a + lasts(x, p), 0))} · ${p.shuffle ? "Aleatoria" : "En orden"} · ${p.repeat === false ? "Una sola pasada" : "Se repite"}</small><div class="tools">${ib("playlist", "pencil", "Editar", p.id) + ib("preview", "eye", "Previsualizar", p.id) + ib("duplicate", "copy", "Duplicar", p.id) + ib("delete_playlist", "trash-2", "Eliminar", p.id)}</div></article>`,
           )
           .join("")}</div>`
       : empty(
           "list-video",
           "Crea tu primera playlist",
-          "Primero añade imágenes a la biblioteca.",
+          "Primero añade imágenes o vídeos a la biblioteca.",
           btn("page", "images", "Ir a Biblioteca", "2", "secondary"),
         ))
   );
@@ -573,12 +609,12 @@ const syncNames = {
   solo: "Una sola pantalla",
   waiting: "Sin datos suficientes",
   live: "Vídeo en directo",
-  temporary: "Imagen temporal",
+  temporary: "Contenido temporal",
   paused: "Pausas distintas",
   order: "Orden diferente",
   offset: "Desfase",
   aligned: "Relojes alineados",
-  confirmed: "Misma imagen confirmada",
+  confirmed: "Mismo contenido confirmado",
 };
 const kinds = {
   playback: "Reproducción",
@@ -614,7 +650,7 @@ function diagnostic([e, s]) {
   const content = r.countdown
     ? "Cuenta atrás"
     : r.temporary
-      ? "Imagen temporal"
+      ? "Contenido temporal"
       : data.lists[r.playlist]?.name || "Sin reproducción";
   return `<article class="diagnostic"><div class="row"><h2>${esc(s.name)}</h2>${status(e)}</div>
  <small>${esc(origin(e))}</small>
@@ -907,7 +943,8 @@ document.addEventListener("visibilitychange", () => {
 function settings() {
   return (
     head("Configuración", "Conexión de los televisores con HassCast.") +
-    `<article class="settings"><h2>Servidor multimedia</h2><p>${esc(data.base || "No se detectó una dirección local")}</p><p>Los televisores necesitan acceso a esta dirección por TCP. Si están en otra VLAN, permite solo este puerto hacia el servidor. Mantenlo fuera de Internet.</p>${btn("network", "pencil", "Configurar red", "", "secondary")}</article><article class="settings"><h2>Confirmación de la reproducción</h2><p>Estimada indica la imagen prevista por el reloj. Una solicitud de descarga prueba que se pidió el archivo. Confirmada indica que la app del televisor informa de ese contenido en reproducción o pausa.</p></article>`
+    `<article class="settings"><h2>Servidor multimedia</h2><p>${esc(data.base || "No se detectó una dirección local")}</p><p>Los televisores necesitan acceso a esta dirección por TCP. Si están en otra VLAN, permite solo este puerto hacia el servidor. Mantenlo fuera de Internet.</p>${btn("network", "pencil", "Configurar red", "", "secondary")}</article><article class="settings"><h2>Confirmación de la reproducción</h2><p>Estimada indica la imagen prevista por el reloj. Una solicitud de descarga prueba que se pidió el archivo. Confirmada indica que la app del televisor informa de ese contenido en reproducción o pausa.</p></article>
+	 <article class="settings"><h2>Almacenamiento de vídeos</h2><p id="storage">Consultando…</p><p>Las copias de seguridad de Home Assistant no incluyen los vídeos. Guarda los originales en otro lugar.</p></article>`
   );
 }
 function draw() {
@@ -918,19 +955,28 @@ function draw() {
       return btn("page", i, n, k, page === k ? "active" : "");
     })
     .join("");
-  $("main").innerHTML =
-    [
-      dashboard,
-      screens,
-      library,
-      playlists,
-      planner,
-      settings,
-      monitoring,
-      yearPage,
-    ][page]();
+  $("main").innerHTML = [
+    dashboard,
+    screens,
+    library,
+    playlists,
+    planner,
+    settings,
+    monitoring,
+    yearPage,
+  ][page]();
+  if (page === 5) storage();
   if (page === 6) logRows();
   if (page === 7) setupYear();
+}
+async function storage() {
+  const node = $("#storage");
+  try {
+    const r = await (await fetch("storage")).json();
+    node.innerText = `${r.used ? bytes(r.used) : "Sin vídeos"}${r.used ? " en uso" : ""} · ${bytes(r.free)} disponibles`;
+  } catch {
+    node.innerText = "No se pudo consultar.";
+  }
 }
 function form(title, html, save, submit = "Guardar") {
   const toastEl = $("#toast");
@@ -951,7 +997,7 @@ function form(title, html, save, submit = "Guardar") {
       b.disabled = false;
     }
   };
-  modal.showModal();
+  if (!modal.open) modal.showModal();
   return f;
 }
 function assign(id) {
@@ -1035,7 +1081,12 @@ const transitions = {
   wipe: "Barrido",
   zoom: "Acercar",
 };
-const paces = { 400: "Rápida", 800: "Normal", 1500: "Lenta", 3000: "Muy lenta" };
+const paces = {
+  400: "Rápida",
+  800: "Normal",
+  1500: "Lenta",
+  3000: "Muy lenta",
+};
 const transitionOf = (p) => p.transition || { type: "fade", duration: 800 };
 // The same movement that the Google TV app draws.
 function transit({ type, duration }, below, above) {
@@ -1076,7 +1127,9 @@ function pairTv(old) {
       page = 1;
       draw();
       toast(
-        s ? "Pantalla actualizada" : "Google TV añadido. Asígnale una playlist.",
+        s
+          ? "Pantalla actualizada"
+          : "Google TV añadido. Asígnale una playlist.",
       );
     },
     "Emparejar",
@@ -1124,7 +1177,7 @@ function editor(id, copy) {
   if (!keys(data.images).length) {
     page = 2;
     draw();
-    return toast("Sube imágenes antes de crear una playlist.");
+    return toast("Sube imágenes o vídeos antes de crear una playlist.");
   }
   let p = structuredClone(
     data.lists[id] || { name: "", duration: 15, items: [] },
@@ -1136,23 +1189,25 @@ function editor(id, copy) {
     copy ? "Duplicar playlist" : id ? "Editar playlist" : "Nueva playlist",
     `
  <div class="fields"><label>Nombre<input name="name" required maxlength="100" placeholder="Ej. Bienvenida" value="${esc(p.name + (copy ? " (copia)" : ""))}"></label><label>Segundos por imagen<input name="duration" required type="number" min="5" max="86400" value="${p.duration}"></label></div>
- <label class="pick"><input name="shuffle" type="checkbox" ${p.shuffle ? "checked" : ""}>Orden aleatorio</label>
+ <div class="fields"><label>Al terminar<select name="repeat">${opt("1", "Repetir", p.repeat === false ? "" : "1") + opt("", "Una sola pasada", p.repeat === false ? "" : "1")}</select></label><label class="pick"><input name="shuffle" type="checkbox" ${p.shuffle ? "checked" : ""}>Orden aleatorio</label></div>
+	 <small id="ending">Con una sola pasada, la pantalla vuelve después al horario vigente o se detiene.</small>
  <div class="fields"><label>Transición<select name="type">${entries(transitions)
    .map(([k, t]) => opt(k, t, change.type))
    .join("")}</select></label><label>Velocidad<select name="pace">${entries(
-     paces[change.duration]
-       ? paces
-       : { ...paces, [change.duration]: `${change.duration / 1000} s` },
-   )
-     .map(([k, t]) => opt(k, t, String(change.duration)))
-     .join("")}</select></label></div>
+   paces[change.duration]
+     ? paces
+     : { ...paces, [change.duration]: `${change.duration / 1000} s` },
+ )
+   .map(([k, t]) => opt(k, t, String(change.duration)))
+   .join("")}</select></label></div>
  <button type="button" id="transition" class="transition" aria-label="Ver la transición"></button>
  <small>Pulsa la muestra para repetirla. Así se verá en el televisor.</small>
- <p>Pulsa para añadir imágenes. Arrastra para ordenarlas y deja en blanco los tiempos individuales para usar el general.</p>
+ <p>Pulsa para añadir. Arrastra para ordenar. Una imagen sin tiempo propio usa el general. Un vídeo dura lo que dura, salvo que elijas un bucle.</p>
  <div class="picker">${val(data.images)
+   .filter(usable)
    .map(
      (i) =>
-       `<button type="button" data-add="${i.id}" title="${esc(i.name)}">${img(i.id)}${icon("plus")}</button>`,
+       `<button type="button" data-add="${i.id}" title="${esc(i.name)}">${img(i.id)}${mark(i)}${icon("plus")}</button>`,
    )
    .join("")}</div>
  <div id="sequence"></div>`,
@@ -1163,6 +1218,7 @@ function editor(id, copy) {
         name: d.name,
         duration: +d.duration,
         shuffle: !!d.shuffle,
+        repeat: !!d.repeat,
         transition: { type: d.type, duration: +d.pace },
         items,
       }),
@@ -1185,10 +1241,14 @@ function editor(id, copy) {
     $("#sequence").innerHTML = items
       .map(
         (x, k) =>
-          `<div class="track" draggable="true" data-pos="${k}">${icon("grip-vertical")}${img(x.id)}<span>${esc(data.images[x.id]?.name)}</span><input type="number" aria-label="Segundos de imagen ${k + 1}" min="5" max="86400" value="${x.duration ?? ""}" placeholder="Seg.">${ib("up", "arrow-up", "Subir", k) + ib("down", "arrow-down", "Bajar", k) + ib("cut", "x", "Quitar", k)}</div>`,
+          `<div class="track" draggable="true" data-pos="${k}">${icon("grip-vertical")}${img(x.id)}<span>${esc(data.images[x.id]?.name)}</span>${clip(x.id) ? film(x, k) : pace(x, k)}${ib("up", "arrow-up", "Subir", k) + ib("down", "arrow-down", "Bajar", k) + ib("cut", "x", "Quitar", k)}</div>`,
       )
       .join("");
   }
+  const pace = (x, k) =>
+    `<input type="number" aria-label="Segundos del elemento ${k + 1}" min="5" max="86400" value="${x.duration ?? ""}" placeholder="Seg.">`;
+  const film = (x, k) =>
+    `<select data-loop aria-label="Repetición del elemento ${k + 1}">${opt("", "Una vez · " + clock(clip(x.id).duration), x.duration ? "1" : "") + opt("1", "En bucle durante", x.duration ? "1" : "")}</select>${x.duration ? pace(x, k) : ""}${ib("sound", x.sound ? "volume-2" : "volume-x", x.sound ? "Con sonido" : "Sin sonido", k)}`;
   function move(a, b) {
     if (b >= 0 && b < items.length) {
       items.splice(b, 0, items.splice(a, 1)[0]);
@@ -1197,8 +1257,18 @@ function editor(id, copy) {
   }
   f.oninput = (e) => {
     const row = e.target.closest(".track");
-    if (row)
-      items[row.dataset.pos].duration = e.target.value ? +e.target.value : null;
+    if (!row) return;
+    const x = items[row.dataset.pos];
+    if (e.target.dataset.loop === undefined)
+      x.duration = e.target.value ? +e.target.value : null;
+    else {
+      // Propose a whole number of repetitions near one minute.
+      const length = clip(x.id).duration;
+      x.duration = e.target.value
+        ? Math.max(5, Math.round(Math.max(1, Math.round(60 / length)) * length))
+        : null;
+      list();
+    }
   };
   f.onclick = (e) => {
     let b = e.target.closest("button");
@@ -1211,6 +1281,10 @@ function editor(id, copy) {
     const k = +b.dataset.id;
     if (b.dataset.act === "cut") {
       items.splice(k, 1);
+      list();
+    }
+    if (b.dataset.act === "sound") {
+      items[k].sound = !items[k].sound;
       list();
     }
     if (b.dataset.act === "up") move(k, k - 1);
@@ -1240,39 +1314,131 @@ function show(id, playlist) {
     let x = slides[i++ % slides.length];
     const old = preview.querySelector("img:last-of-type");
     preview.innerHTML =
-      img(x.id, "uhd") + ib("closepreview", "x", "Cerrar vista previa");
+      img(x.id, "uhd") +
+      (clip(x.id)?.ready && !clip(x.id).missing
+        ? `<video src="video/${x.id}?v=${data.images[x.id].rev}" poster="image/${x.id}/uhd?v=${data.images[x.id].rev}" autoplay playsinline ${playlist ? (x.sound ? "" : "muted") : "controls"} ${x.duration || slides.length === 1 ? "loop" : ""}></video>`
+        : "") +
+      ib("closepreview", "x", "Cerrar vista previa");
     if (old && playlist) {
       preview.prepend(old);
       transit(transitionOf(p), old, preview.querySelector("img:last-of-type"));
     }
-    if (playlist)
-      previewTimer = setTimeout(step, (x.duration || p.duration) * 1000);
+    if (playlist) previewTimer = setTimeout(step, lasts(x, p) * 1000);
   }
-  preview.onclose = () => clearTimeout(previewTimer);
+  preview.onclose = () => {
+    clearTimeout(previewTimer);
+    preview.innerHTML = "";
+  };
   preview.innerHTML = "";
   step();
   preview.showModal();
 }
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "X-HassCast": "1" },
+    body,
+  });
+  const answer = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const error = Error(answer.error || "No se pudo subir el archivo.");
+    error.final = r.status === 400;
+    throw error;
+  }
+  return answer;
+}
+// Large files travel in pieces, so a short network failure only repeats one.
+async function pieces(file, name, replace) {
+  const { id, chunk } = await post(
+    "media",
+    JSON.stringify({ name, category, replace, size: file.size }),
+  );
+  try {
+    for (let at = 0; at < file.size; at += chunk) {
+      sending(file.name, at / file.size);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await post(`media/${id}?offset=${at}`, file.slice(at, at + chunk));
+          break;
+        } catch (e) {
+          if (e.final || attempt === 4) throw e;
+          await new Promise((done) => setTimeout(done, 1500 * (attempt + 1)));
+        }
+      }
+    }
+    sending(file.name, 1);
+    update(await post(`media/${id}/finish`));
+  } catch (e) {
+    post(`media/${id}/drop`).catch(() => {});
+    throw e;
+  }
+}
+let uploading = 0;
+function sending(name, share) {
+  const bar = $("#sending");
+  bar.hidden = share === undefined;
+  if (bar.hidden) return;
+  bar.innerHTML = `<span>${esc(name)}</span><small>${share === 1 ? "Comprobando…" : Math.floor(share * 100) + " %"}</small><progress max="1" value="${share}"></progress>`;
+}
+window.onbeforeunload = (e) => uploading && e.preventDefault();
 async function upload(items) {
-  let errors = [],
-    ok = 0;
-  for (let file of [...items]) {
+  const errors = [],
+    replace = replacing;
+  let ok = 0;
+  items = [...items];
+  replacing = "";
+  files.value = "";
+  uploading++;
+  for (const file of items) {
+    const name = file.name.replace(/[.][^.]+$/, "").slice(0, 100) || "Archivo";
     try {
-      if (file.size > 20 * 1024 * 1024) throw Error("Máximo 20 MB.");
-      const q = new URLSearchParams({
-        name: file.name.slice(0, 100),
-        category,
-        replace: replacing,
-      });
-      await api("upload?" + q, file);
+      if (!file.size) throw Error("El archivo está vacío.");
+      if (/^image[/](jpeg|png|webp)$/.test(file.type)) {
+        if (file.size > 20 * 1024 * 1024)
+          throw Error("Máximo 20 MB por imagen.");
+        await api(
+          "upload?" + new URLSearchParams({ name, category, replace }),
+          file,
+        );
+      } else {
+        if (file.size > 4 * 1024 ** 3) throw Error("Máximo 4 GB por vídeo.");
+        await pieces(file, name, replace);
+      }
       ok++;
     } catch (e) {
       errors.push(file.name + ": " + e.message);
     }
   }
-  replacing = "";
-  files.value = "";
-  toast(errors.join("\n") || `Imágenes guardadas · ${ok}`);
+  uploading--;
+  if (!uploading) sending();
+  toast(errors.join("\n") || `Archivos guardados · ${ok}`);
+}
+async function browse(path = "") {
+  const res = await fetch("local?" + new URLSearchParams({ path }));
+  const r = await res.json();
+  if (!res.ok) throw Error(r.error);
+  const f = form(
+    "Añadir desde Home Assistant",
+    `<p>Carpeta Media${r.path ? " / " + esc(r.path.replaceAll("/", " / ")) : ""}. HassCast guarda una copia preparada y no cambia el original.</p>
+	 ${r.parent === null ? "" : btn("local", "chevron-left", "Volver", r.parent, "ghost")}
+	 <div class="files">${
+     r.entries
+       .map((x) =>
+         x.folder
+           ? btn("local", "folder", x.name, x.path, "ghost")
+           : `<label class="pick"><input type="checkbox" name="file" value="${esc(x.path)}"><span>${esc(x.name)}<small>${bytes(x.size)}</small></span></label>`,
+       )
+       .join("") || "<p>No hay imágenes ni vídeos en esta carpeta.</p>"
+   }</div>`,
+    async () => {
+      const chosen = new FormData(f).getAll("file");
+      if (!chosen.length) throw Error("Elige al menos un archivo.");
+      for (const path of chosen)
+        update(await post("local", JSON.stringify({ path, category })));
+      toast(`Archivos añadidos · ${chosen.length}`);
+    },
+    "Añadir",
+  );
 }
 files.onchange = () => upload(files.files);
 document.ondragover = (e) => {
@@ -1380,6 +1546,8 @@ document.onclick = async (event) => {
     )
       await cmd({ action: "control", command: act, targets: [id] });
     if (act === "play" || act === "multi") targets(id, "play");
+    if (act === "local") await browse(id);
+    if (act === "cancel_video") await cmd({ action: act, id });
     if (act === "upload" || act === "replace") {
       replacing = id;
       files.multiple = !id;
@@ -1391,7 +1559,7 @@ document.onclick = async (event) => {
     if (act === "edit_image") {
       const i = data.images[id];
       form(
-        "Editar imagen",
+        i.video ? "Editar vídeo" : "Editar imagen",
         `<label>Nombre<input required name="name" maxlength="100" value="${esc(i.name)}"></label><label>Categoría<input name="category" maxlength="60" value="${esc(i.category)}"></label>`,
         (d) => cmd({ ...d, id, action: act }),
       );

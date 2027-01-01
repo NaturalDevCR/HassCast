@@ -3,9 +3,11 @@ import os
 
 import pytest
 from library import Library
+from media import Studio
 from playback import Engine
 from server import management
 from test_hasscast import FakePlayer, picture
+from test_media import samples, settle  # noqa: F401
 from test_schedule import at
 from tv import TvHub
 
@@ -63,6 +65,7 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await page.locator("#modal").wait_for(state="hidden")
         saved = next(iter(engine.lib.config["lists"].values()))
         assert saved["transition"] == {"type": "slide", "duration": 1500}
+        assert saved["repeat"] is True
         await press("Fin de año")
         await press("Configurar pantallas")
         assert not await page.locator("[data-e]:checked").count()
@@ -252,6 +255,78 @@ async def test_google_tv(tmp_path, width, aiohttp_server):
         await press("Confirmar")
         await page.locator("#modal").wait_for(state="hidden")
         assert not lib.televisions and not engine.lib.config["screens"]
+        assert not errors
+        await browser.close()
+    lib.db.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+async def test_videos(tmp_path, width, aiohttp_server, samples):  # noqa: F811
+    lib = Library(tmp_path / "videos.db")
+    engine = Engine(lib, FakePlayer())
+    await engine.discover()
+    studio = Studio(lib, done=engine.renew)
+    studio.local = samples
+    server = await aiohttp_server(management(engine, "127.0.0.1", studio=studio))
+    async with playwright.async_playwright() as pw:
+        browser = await pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL"))
+        page = await browser.new_page(viewport={"width": width, "height": 860})
+        page.set_default_timeout(5000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(str(server.make_url("/")))
+
+        async def press(name):
+            await page.get_by_role("button", name=name, exact=True).first.click()
+
+        async def snap(title):
+            await page.screenshot(path=tmp_path / f"{title}-{width}.png")
+            assert await page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            )
+
+        await press("Biblioteca")
+        await page.locator("#files").set_input_files(samples / "plain.mp4")
+        await page.get_by_text("Preparando · 0 %").wait_for()
+        await snap("preparando")
+        await settle(studio)
+        await page.get_by_text("Preparando").wait_for(state="detached")
+        await press("Añadir desde Home Assistant")
+        await page.get_by_label("hdr.mkv").check()
+        await snap("origen")
+        await press("Añadir")
+        await page.locator("#modal").wait_for(state="hidden")
+        await settle(studio)
+        await page.locator(".mark").nth(1).wait_for()
+        await snap("videos")
+        await page.locator(".photo").last.click()
+        await page.wait_for_function(
+            "document.querySelector('#preview video').currentTime > 0.1"
+        )
+        await press("Cerrar vista previa")
+        await page.locator("#preview video").wait_for(state="detached")
+        await press("Playlists")
+        await press("Nueva playlist")
+        await page.locator("[name=name]").fill("Cine")
+        for i in range(2):
+            await page.locator("[data-add]").nth(i).click()
+        await page.locator("[data-loop]").first.select_option("1")
+        assert await page.locator(".track input").input_value() == "60"
+        await page.locator("[data-act=sound]").last.click()
+        await page.locator("[name=repeat]").select_option(label="Una sola pasada")
+        await page.locator("#sequence").scroll_into_view_if_needed()
+        await snap("cine")
+        await press("Guardar")
+        await page.locator("#modal").wait_for(state="hidden")
+        saved = next(iter(lib.config["lists"].values()))
+        assert saved["repeat"] is False
+        assert [(x["duration"], x["sound"]) for x in saved["items"]] == [
+            (60, False),
+            (None, True),
+        ]
+        await page.get_by_text("1:02 · En orden · Una sola pasada").wait_for()
+        await press("Configuración")
+        await page.get_by_text("disponibles").wait_for()
         assert not errors
         await browser.close()
     lib.db.close()
