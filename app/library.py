@@ -1,13 +1,18 @@
-"""Persistent catalog and TV renditions. Originals never leave the upload handler."""
+"""Persistent catalog and TV renditions. Video files live next to the database."""
 
 import io
 import json
 import sqlite3
 import time
 import uuid
+from pathlib import Path
 
+import pillow_heif
 from monitor import History
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+pillow_heif.register_heif_opener()
+FORMATS = ["JPEG", "PNG", "WEBP", "AVIF", "HEIF"]
 
 
 def uid():
@@ -46,7 +51,7 @@ def transition(d):
 
 def render(data):
     try:
-        with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as src:
+        with Image.open(io.BytesIO(data), formats=FORMATS) as src:
             if src.width * src.height > 32_000_000 or getattr(
                 src, "is_animated", False
             ):
@@ -73,12 +78,15 @@ def render(data):
         OSError,
         SyntaxError,
     ) as exc:
-        raise ValueError("Archivo no válido. Usa JPG, PNG o WebP.") from exc
+        raise ValueError("Archivo no válido. Usa JPG, PNG, WebP, AVIF o HEIC.") from exc
 
 
 class Library:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
+        self.folder = Path(path).parent / "media"
+        self.videos = {}
+        self.progress = {}
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS images(
             id TEXT PRIMARY KEY, name TEXT, category TEXT, revision TEXT,
@@ -87,6 +95,9 @@ class Library:
         CREATE TABLE IF NOT EXISTS leases(entity TEXT PRIMARY KEY, prefix TEXT);
         CREATE TABLE IF NOT EXISTS televisions(
             id TEXT PRIMARY KEY, secret TEXT NOT NULL, model TEXT, created REAL
+        );
+        CREATE TABLE IF NOT EXISTS videos(
+            id TEXT PRIMARY KEY, info TEXT, source TEXT, error TEXT
         );
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, val TEXT);
         """)
@@ -124,6 +135,22 @@ class Library:
                 "SELECT id,name,category,revision FROM images ORDER BY rowid DESC"
             )
         }
+        self.videos = {}
+        for i, info, source, error in self.db.execute("SELECT * FROM videos"):
+            info = json.loads(info)
+            files = [v["file"] for v in info.get("variants", {}).values()]
+            missing = not all((self.folder / f).is_file() for f in files)
+            self.videos[i] = {} if missing else info
+            # The panel never learns the names of the files.
+            self.images[i]["video"] = dict(
+                {k: v for k, v in info.items() if k != "variants"},
+                ready=bool(files),
+                missing=missing,
+                pending=bool(source),
+                progress=self.progress.get(i, 0),
+                error=error,
+                uhd=not missing and "original" in info.get("variants", {}),
+            )
 
     def leases(self):
         return dict(self.db.execute("SELECT entity,prefix FROM leases"))
@@ -158,11 +185,14 @@ class Library:
             )
         self.config.update(kwargs)
 
-    def upload(self, name, category, files, replace=None):
+    def upload(self, name, category, files, replace=None, video=False):
+        i = replace or uid()
         with self.db:
             if replace:
                 if replace not in self.images:
                     raise ValueError("La imagen ya no existe.")
+                if "video" in self.images[replace] and not video:
+                    raise ValueError("Reemplaza un vídeo por otro vídeo.")
                 self.db.execute(
                     "UPDATE images SET revision=?,uhd=?,hd=?,thumb=? WHERE id=?",
                     (uid(), *files, replace),
@@ -170,9 +200,74 @@ class Library:
             else:
                 self.db.execute(
                     "INSERT INTO images VALUES (?,?,?,?,?,?,?)",
-                    (uid(), label(name), category.strip()[:60], uid(), *files),
+                    (i, label(name), category.strip()[:60], uid(), *files),
                 )
         self.reload()
+        return i
+
+    # Videos share the identity, name and pictures of an image.
+
+    def advance(self, i, percent):
+        self.progress[i] = percent
+        if i in self.images:
+            self.images[i]["video"]["progress"] = percent
+
+    def video_files(self):
+        return {
+            v["file"]
+            for (info,) in self.db.execute("SELECT info FROM videos")
+            for v in json.loads(info).get("variants", {}).values()
+        }
+
+    def next_video(self):
+        return self.db.execute(
+            "SELECT id,source FROM videos WHERE source!='' ORDER BY rowid LIMIT 1"
+        ).fetchone()
+
+    def queue_video(self, name, category, files, source, replace=""):
+        if replace:
+            if "video" not in self.images.get(replace, {}):
+                raise ValueError("Reemplaza un vídeo por otro vídeo.")
+            if self.images[replace]["video"]["pending"]:
+                raise ValueError("Este vídeo todavía se está preparando.")
+            i = replace
+        else:
+            i = self.upload(name, category, files)
+        with self.db:
+            self.db.execute(
+                "INSERT INTO videos VALUES (?,'{}',?,'') "
+                "ON CONFLICT(id) DO UPDATE SET source=excluded.source,error=''",
+                (i, source),
+            )
+        self.progress.pop(i, None)
+        self.reload()
+        return i
+
+    def finish_video(self, i, files, info):
+        with self.db:
+            self.db.execute(
+                "UPDATE videos SET info=?,source='',error='' WHERE id=?",
+                (json.dumps(info), i),
+            )
+        self.progress.pop(i, None)
+        self.upload("", "", files, i, video=True)
+
+    def fail_video(self, i, error):
+        with self.db:
+            self.db.execute(
+                "UPDATE videos SET source='',error=? WHERE id=?", (error, i)
+            )
+        self.progress.pop(i, None)
+        self.reload()
+
+    def cancel_video(self, i):
+        row = self.db.execute("SELECT source FROM videos WHERE id=?", (i,)).fetchone()
+        if not row or not row[0]:
+            raise ValueError("Este vídeo ya no se está preparando.")
+        self.fail_video(i, "")
+        if not self.images[i]["video"]["ready"]:
+            self.edit(dict(action="delete_image", id=i))
+        return row[0]
 
     def file(self, i, kind):
         if kind not in ("hd", "uhd", "thumb"):
@@ -191,9 +286,10 @@ class Library:
                     for p in self.config["lists"].values()
                     for x in p["items"]
                 ):
-                    raise ValueError(
-                        "Quita la imagen de sus playlists antes de eliminarla."
-                    )
+                    raise ValueError("Quítalo de sus playlists antes de eliminarlo.")
+                if self.images[i].get("video", {}).get("pending"):
+                    raise ValueError("Cancela la preparación antes de eliminarlo.")
+                self.db.execute("DELETE FROM videos WHERE id=?", (i,))
                 self.db.execute("DELETE FROM images WHERE id=?", (i,))
             else:
                 self.db.execute(

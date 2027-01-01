@@ -376,7 +376,10 @@ async def test_panel_sets_each_permission_on_its_own(house):
     saved = e.lib.config["screens"]
     assert saved[screen]["control"] is saved[screen]["choose"] is False
     assert saved[other]["control"] is saved[other]["choose"] is True
-    for bad in (dict(id="tv:absent", control=True, choose=True), dict(id=screen, control=1)):
+    for bad in (
+        dict(id="tv:absent", control=True, choose=True),
+        dict(id=screen, control=1),
+    ):
         bad = {"choose": True, **bad}
         assert (await house.command(action="tv_access", **bad)).status == 400
 
