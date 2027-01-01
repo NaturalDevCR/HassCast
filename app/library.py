@@ -104,12 +104,13 @@ class Library:
                 "zone": "",
                 "background": "",
                 "headline": "Feliz Año Nuevo",
-                "advance": 0,
             },
         }
         self.config.update(
             {k: json.loads(v) for k, v in self.db.execute("SELECT * FROM settings")}
         )
+        # Only Google Cast needed it.
+        self.config["countdown"].pop("advance", None)
         self.televisions = {
             i: dict(secret=s, model=m)
             for i, s, m in self.db.execute("SELECT id,secret,model FROM televisions")

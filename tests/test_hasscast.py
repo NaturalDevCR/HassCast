@@ -2,21 +2,21 @@ import io
 from urllib.parse import urlsplit
 
 import pytest
-from cast import private_host
+from bridge import summary
+from house import private_host
 from library import Library, render
 from PIL import Image
 from playback import Engine, Timeline
 from server import management, receiver
 
-A, B = "media_player.uno", "media_player.dos"
+A, B = "tv:uno", "tv:dos"
 HEAD = {"X-HassCast": "1"}
-SPLASH = "https://www.home-assistant.io/images/cast/splash.png"
 
 
-class FakeCast:
+class FakePlayer:
     def __init__(self):
         self.states = {
-            e: dict(state="off", content="", app=None, name=e.split(".")[1].title())
+            e: dict(state="idle", content="", name=e.split(":")[1].title())
             for e in (A, B)
         }
         self.calls = []
@@ -35,11 +35,11 @@ class FakeCast:
 
     async def show(self, e, url):
         self.calls.append((e, url))
-        self.states[e].update(state="playing", content=url, app="CC1AD845")
+        self.states[e].update(state="playing", content=url)
 
     async def stop(self, e):
         self.calls.append((e, "stop"))
-        self.states[e].update(state="off", content="", app=None)
+        self.states[e].update(state="idle", content="")
 
 
 def picture(fmt="PNG"):
@@ -90,7 +90,7 @@ def test_loop():
 @pytest.fixture
 async def engine(tmp_path):
     lib = Library(tmp_path / "test.db")
-    e = Engine(lib, FakeCast())
+    e = Engine(lib, FakePlayer())
     await e.discover()
     yield e
     lib.db.close()
@@ -114,13 +114,13 @@ async def prepare(engine, aiohttp_client):
         for e, pid in zip([A, B], engine.lib.config["lists"], strict=True)
     }
     command = dict(headers=HEAD, json={"action": "assign", "screens": screens})
-    # New televisions need the app. Cast screens from earlier versions still work.
+    # A television must be paired first.
     assert (await client.post("/command", **command)).status == 400
-    cast = dict(playlist="", quality="hd", group="")
-    engine.lib.save(screens={e: {"name": e, **cast} for e in screens})
+    blank = dict(playlist="", quality="hd", group="")
+    engine.lib.save(screens={e: {"name": e, **blank} for e in screens})
     r = await client.post("/command", **command)
     assert r.status == 200
-    assert not engine.player.calls
+    assert not engine.sessions
     return client
 
 
@@ -133,7 +133,7 @@ async def test_access(engine, aiohttp_client):
     async with client.ws_connect("/ws") as ws:
         assert len((await ws.receive_json())["devices"]) == 2
     public = await aiohttp_client(receiver(engine))
-    for url in ("/state", "/", "/cast/fake.jpg", "/image/1/hd"):
+    for url in ("/state", "/", "/show/fake.jpg", "/image/1/hd"):
         assert (await public.get(url)).status == 404
 
 
@@ -144,17 +144,15 @@ async def test_group_and_media(engine, aiohttp_client):
     await engine.control(dict(command="play", targets=[A, B], playlist=pid))
     assert engine.sessions[A].epoch == engine.sessions[B].epoch
     assert len(engine.player.calls) == 2
-    path = urlsplit(engine.last[A]).path
-    assert (await public.get(path)).content_type == "image/jpeg"
-    assert engine.snapshot()["status"][A]["fetched"]
+    # Pictures only travel through the authenticated route of each television.
+    assert (await public.get(urlsplit(engine.last[A]).path)).status == 404
     await engine.refresh(A)
     assert engine.snapshot()["status"][A]["confirmed"]
     await engine.control(dict(command="next", targets=[A, B]))
     assert len(engine.player.calls) == 4
-    engine.player.states[A].update(content="external", app="other")
+    engine.player.states[A].update(content="external")
     await engine.control(dict(command="stop", targets=[A, B]))
     assert engine.player.calls[-1] == (B, "stop") and len(engine.player.calls) == 5
-    assert (await public.get(path)).status == 404
     i = next(iter(engine.lib.images))
     r = await client.post(
         "/command", headers=HEAD, json={"action": "delete_image", "id": i}
@@ -180,32 +178,26 @@ async def test_assignment_and_persistence(engine, aiohttp_client, tmp_path):
     lib = Library(tmp_path / "test.db")
     assert lib.config == engine.lib.config
     assert lib.images == engine.lib.images
-    assert not Engine(lib, FakeCast()).sessions
+    assert not Engine(lib, FakePlayer()).sessions
     lib.db.close()
 
 
-async def test_busy_receiver(engine, aiohttp_client):
-    await prepare(engine, aiohttp_client)
-    engine.player.states[A].update(state="paused", content="external")
-    await engine.control(dict(command="play", targets=[A]))
-    assert not engine.player.calls
-    assert A not in engine.sessions
-    assert engine.errors[A]
-
-
-async def test_home_assistant_splash_is_free(engine, aiohttp_client):
-    await prepare(engine, aiohttp_client)
-    # Home Assistant casts its logo when media_player.turn_on targets a receiver.
-    engine.player.states[A].update(state="paused", content=SPLASH, app="CC1AD845")
-    await engine.control(dict(command="play", targets=[A]))
-    assert len(engine.player.calls) == 1
-    assert A in engine.sessions
-    assert not engine.errors.get(A)
-
-
-async def test_splash_url_in_another_app_is_busy(engine, aiohttp_client):
-    await prepare(engine, aiohttp_client)
-    engine.player.states[A].update(state="paused", content=SPLASH, app="other")
-    await engine.control(dict(command="play", targets=[A]))
-    assert not engine.player.calls
-    assert engine.errors[A]
+async def test_cast_screens_wait_for_the_app(tmp_path):
+    lib = Library(tmp_path / "old.db")
+    old = "media_player.sala"
+    lib.save(
+        screens={old: dict(name="Sala", playlist="", quality="hd", group="")},
+        countdown={"zone": "", "background": "", "headline": "Hola", "advance": 4},
+    )
+    lib.lease(old, "http://192.168.1.2:8786/show/x")
+    lib.db.close()
+    lib = Library(tmp_path / "old.db")
+    engine = Engine(lib, FakePlayer())
+    await engine.discover()
+    assert not lib.leases() and "advance" not in lib.config["countdown"]
+    with pytest.raises(ValueError, match="Google Cast"):
+        await engine.control(dict(command="stop", targets=[old]))
+    await engine.tick(old)
+    assert engine.snapshot()["status"][old]["mode"] == "stopped"
+    assert old not in summary(engine)["screens"]
+    lib.db.close()

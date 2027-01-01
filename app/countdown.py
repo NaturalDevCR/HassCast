@@ -34,9 +34,6 @@ def settings(d, images):
         raise ValueError("Zona horaria desconocida.")
     if d["background"] and d["background"] not in images:
         raise ValueError("Elige un fondo de la biblioteca.")
-    advance = d["advance"]
-    if type(advance) is not int or not 0 <= advance <= 30:
-        raise ValueError("El adelanto debe estar entre 0 y 30 segundos.")
     headline = " ".join(d["headline"].split())
     if not 1 <= len(headline) <= 42:
         raise ValueError("Escribe un saludo de hasta 42 caracteres.")
@@ -44,7 +41,6 @@ def settings(d, images):
         "zone": zone or "",
         "headline": headline,
         "background": d["background"] or "",
-        "advance": advance,
     }
 
 
@@ -373,19 +369,6 @@ class Live:
     def edge(self):
         return min(self.complete, max(0, int(time.monotonic() - self.origin)))
 
-    def manifest(self):
-        # Publish by elapsed time, even when the encoder is temporarily busy.
-        end = self.edge()
-        first = max(0, end - WINDOW)
-        header = (
-            "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:1\n"
-            f"#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-INDEPENDENT-SEGMENTS\n"
-        )
-        return (
-            header
-            + "".join(f"#EXTINF:1.000000,\npart{i:09d}.ts\n" for i in range(first, end))
-        ).encode()
-
     def timed(self, shift=0.0):
         """Include the reserve and the instant each segment belongs to.
 
@@ -393,8 +376,7 @@ class Live:
         the difference between its clock and this one.
         """
         end = self.complete
-        # The advance for Cast moves the present away from the newest segment.
-        first = max(0, end - RESERVE - self.config["advance"] - 4)
+        first = max(0, end - RESERVE - 4)
         lines = [
             "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:1",
             f"#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-INDEPENDENT-SEGMENTS",
@@ -499,7 +481,7 @@ class Live:
         try:
             start = time.monotonic()
             self.origin = start - PREFILL
-            self.wall = time.time() - PREFILL + scene.config["advance"]
+            self.wall = time.time() - PREFILL
             frame = 0
             while True:
                 # The next frame always represents one exact video tick. Never
@@ -512,7 +494,7 @@ class Live:
                 process.stdin.write(raw)
                 await asyncio.wait_for(process.stdin.drain(), 4)
                 frame += 1
-                # Probe actual throughput before exposing any media to Cast.
+                # Probe actual throughput before exposing any media.
                 if frame == 12 and profile == 0:
                     elapsed = time.monotonic() - start
                     if elapsed > 0.32:

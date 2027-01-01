@@ -5,7 +5,7 @@ import pytest
 from bridge import announce, integration
 from library import Library
 from playback import Engine
-from test_hasscast import A, B, FakeCast, prepare
+from test_hasscast import A, B, FakePlayer, prepare
 from test_schedule import at, rule
 
 KEY = "private-test-key"
@@ -14,7 +14,7 @@ HEADERS = {"Authorization": "Bearer " + KEY}
 
 @pytest.fixture
 async def linked(tmp_path, aiohttp_client):
-    engine = Engine(Library(tmp_path / "bridge.db"), FakeCast())
+    engine = Engine(Library(tmp_path / "bridge.db"), FakePlayer())
     await engine.discover()
     await prepare(engine, aiohttp_client)
     client = await aiohttp_client(integration(engine, asyncio.Lock(), KEY))
@@ -47,7 +47,7 @@ async def test_bridge_permissions(linked):
     state = await (await client.get("/state", headers=HEADERS)).json()
     assert "base" not in state and KEY not in str(state)
     assert set(state["screens"]) == {A, B}
-    assert state["kinds"] == {A: "cast", B: "cast"}
+    assert state["kinds"] == {A: "tv", B: "tv"}
     for data in (
         {"command": "delete_image", "targets": [A]},
         {"command": "play", "targets": ["media_player.other"]},

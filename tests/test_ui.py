@@ -5,16 +5,16 @@ import pytest
 from library import Library
 from playback import Engine
 from server import management
-from test_hasscast import FakeCast, picture
+from test_hasscast import FakePlayer, picture
 from test_schedule import at
-from tv import Router, TvHub
+from tv import TvHub
 
 playwright = pytest.importorskip("playwright.async_api")
 
 
 @pytest.mark.parametrize("width", [390, 1280])
 async def test_interface(tmp_path, width, aiohttp_server):
-    engine = Engine(Library(tmp_path / "ui.db"), FakeCast())
+    engine = Engine(Library(tmp_path / "ui.db"), FakePlayer())
     engine.clock = lambda: at("30T09:00")
     await engine.discover()
     server = await aiohttp_server(management(engine, "127.0.0.1"))
@@ -67,14 +67,22 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await press("Configurar pantallas")
         assert not await page.locator("[data-e]:checked").count()
         await press("Cancelar")
-        # Two Cast screens kept from an earlier version.
-        cast = dict(playlist="", quality="hd", group="")
-        engine.lib.save(
-            screens={e: {"name": d["name"], **cast} for e, d in engine.devices.items()}
-        )
+        # Two televisions and one Cast screen kept from an earlier version.
+        blank = dict(playlist="", quality="hd", group="")
+        names = {e: d["name"] for e, d in engine.devices.items()}
+        names["media_player.old"] = "Terraza"
+        engine.lib.save(screens={e: {"name": n, **blank} for e, n in names.items()})
         await page.reload()
+        await press("Resumen")
+        await page.get_by_text("Terraza").wait_for()
         await press("Pantallas")
-        await page.get_by_text("se retirarán en la siguiente").wait_for()
+        await page.get_by_text("Google Cast · Ya no funciona").wait_for()
+        await press("Pasar a Google TV")
+        assert await page.locator("[name=name]").input_value() == "Terraza"
+        await press("Cancelar")
+        await press("Quitar Terraza")
+        await press("Confirmar")
+        await page.locator("#modal").wait_for(state="hidden")
         await press("Configurar varias")
         await page.locator("#common").select_option(label="Presentación")
         for check in await page.locator("[data-e]").all():
@@ -184,8 +192,8 @@ async def test_interface(tmp_path, width, aiohttp_server):
 @pytest.mark.parametrize("width", [390, 1280])
 async def test_google_tv(tmp_path, width, aiohttp_server):
     lib = Library(tmp_path / "tv.db")
-    hub = TvHub(lib)
-    engine = Engine(lib, Router(FakeCast(), hub))
+    hub = TvHub(lib, FakePlayer())
+    engine = Engine(lib, hub)
     hub.attach(engine, asyncio.Lock())
     await engine.discover()
     server = await aiohttp_server(management(engine, "127.0.0.1", tv=hub))

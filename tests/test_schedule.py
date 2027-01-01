@@ -5,7 +5,7 @@ import pytest
 from library import Library
 from playback import Engine
 from schedule import resolve, validate
-from test_hasscast import HEAD, SPLASH, A, B, FakeCast, prepare
+from test_hasscast import HEAD, A, B, FakePlayer, prepare
 
 ZONE = ZoneInfo("America/Costa_Rica")
 
@@ -100,7 +100,7 @@ def test_invalid(values):
 @pytest.fixture
 async def setup(tmp_path, aiohttp_client):
     lib = Library(tmp_path / "phase.db")
-    engine = Engine(lib, FakeCast())
+    engine = Engine(lib, FakePlayer())
     await engine.discover()
     client = await prepare(engine, aiohttp_client)
     now = [at("28T08:00")]
@@ -217,7 +217,7 @@ async def test_rejoin_after_restart_and_preemption(setup, tmp_path):
     reopened.db.close()
 
 
-async def test_interrupted_and_external(setup):
+async def test_interrupted(setup):
     e, client, now = setup
     e.lib.save(automatic=True)
     await e.tick(A)
@@ -225,27 +225,6 @@ async def test_interrupted_and_external(setup):
     now[0] += 15
     await e.tick(A)
     assert e.failures[A] == 1
-    now[0] += 5
-    await e.tick(A)
-    assert len(e.player.calls) == 2
-    e.player.states[A].update(state="playing", content="foreign", app="other")
-    now[0] += 10
-    await e.tick(A)
-    assert not e.sessions
-    e.player.states[A].update(state="off", content="", app=None)
-    now[0] += 120
-    await e.tick(A)
-    assert len(e.player.calls) == 2
-
-
-async def test_schedule_recovers_from_home_assistant_splash(setup):
-    e, client, now = setup
-    e.lib.save(automatic=True)
-    await e.tick(A)
-    e.player.states[A].update(state="paused", content=SPLASH, app="CC1AD845")
-    now[0] += 15
-    await e.tick(A)
-    assert e.failures[A] == 1 and A not in e.blocked
     now[0] += 5
     await e.tick(A)
     assert len(e.player.calls) == 2

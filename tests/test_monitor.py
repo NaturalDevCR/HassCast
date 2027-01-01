@@ -29,7 +29,7 @@ async def test_evidence(engine, aiohttp_client, tmp_path):
     pid = next(iter(engine.lib.config["lists"]))
     await engine.control(dict(command="play", targets=[A, B], playlist=pid))
     assert engine.snapshot()["status"][A]["sync"] == "aligned"
-    await public.get(urlsplit(engine.last[A]).path)
+    engine.fetched(engine.tickets[engine.last[A]])
     for e in (A, B):
         await engine.refresh(e)
     assert engine.snapshot()["status"][B]["sync"] == "confirmed"
@@ -54,10 +54,10 @@ async def test_evidence(engine, aiohttp_client, tmp_path):
         and row["playlist"] == "Principal"
         and row["image"]
     )
-    assert "/cast/" not in str(row)
+    assert "/show/" not in str(row)
     assert (await public.get("/history")).status == 404
     reopened = Library(tmp_path / "test.db")
-    assert reopened.history.last_error(A)["detail"] == "Entidad Cast sin conexión"
+    assert reopened.history.last_error(A)["detail"] == "Televisor sin conexión"
     assert reopened.history.query(A)["events"][0]["kind"] == "recovery"
     reopened.db.close()
 
@@ -67,7 +67,6 @@ async def test_preview(engine, aiohttp_client):
     config = dict(
         zone="Asia/Tokyo",
         background=next(iter(engine.lib.images)),
-        advance=5,
         headline="Feliz año",
     )
     assert "Asia/Tokyo" in await (await client.get("/zones")).json()
@@ -106,7 +105,7 @@ async def test_group_live(engine, aiohttp_client):
         path = urlsplit(engine.last[A]).path
         assert path != urlsplit(engine.last[B]).path and path.endswith("/index.m3u8")
         index = await public.get(path)
-        assert index.headers["Access-Control-Allow-Origin"] == "*"
+        assert index.status == 200
         segment = (await index.text()).strip().splitlines()[-1]
         assert segment.endswith(".ts")
         part = await public.get(path.replace("index.m3u8", segment))

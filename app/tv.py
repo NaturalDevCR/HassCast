@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from aiohttp import web
-from cast import television
 from library import TRANSITION, uid
 
 API = {"min": 1, "max": 1}
@@ -53,41 +52,10 @@ class Link:
             raise ValueError("Televisor sin conexión.") from exc
 
 
-class Router:
-    """A Player that sends each screen to its own kind of receiver."""
-
-    def __init__(self, cast, tv):
-        self.cast = cast
-        self.tv = tv
-
-    def pick(self, entity):
-        return self.tv if television(entity) else self.cast
-
-    async def api(self, *args):
-        return await self.cast.api(*args)
-
-    async def timezone(self):
-        return await self.cast.timezone()
-
-    async def local_ip(self):
-        return await self.cast.local_ip()
-
-    async def discover(self):
-        return [*await self.cast.discover(), *self.tv.lib.televisions]
-
-    async def state(self, entity):
-        return await self.pick(entity).state(entity)
-
-    async def show(self, entity, url):
-        await self.pick(entity).show(entity, url)
-
-    async def stop(self, entity):
-        await self.pick(entity).stop(entity)
-
-
 class TvHub:
-    def __init__(self, lib):
+    def __init__(self, lib, house):
         self.lib = lib
+        self.house = house
         self.engine = None
         self.mutex = None
         self.monotonic = time.monotonic
@@ -147,6 +115,15 @@ class TvHub:
 
     # Player
 
+    async def timezone(self):
+        return await self.house.timezone()
+
+    async def local_ip(self):
+        return await self.house.local_ip()
+
+    async def discover(self):
+        return list(self.lib.televisions)
+
     def known(self, screen, content):
         return content in self.engine.known_urls(screen, {"content": content})
 
@@ -155,7 +132,6 @@ class TvHub:
         row = dict(
             name=self.lib.config["screens"].get(screen, {}).get("name", "Google TV"),
             state="unavailable",
-            app=None,
             content="",
         )
         if link:

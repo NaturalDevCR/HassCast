@@ -47,16 +47,17 @@ const listOpts = (pid, empty = "Sin asignar") =>
     .map((p) => opt(p.id, p.name, pid))
     .join("");
 const isTv = (e) => e.startsWith("tv:");
+// Screens from earlier versions used Google Cast. They wait for a pairing.
+const active = () => keys(data.screens).filter(isTv);
 const origin = (e) =>
   isTv(e)
     ? ["Google TV", data.televisions[e]].filter(Boolean).join(" · ")
-    : e;
+    : "Google Cast · Ya no funciona";
 const readForm = (f) => Object.fromEntries(new FormData(f));
 const states = {
   playing: "En reproducción",
   paused: "En pausa",
   idle: "En espera",
-  off: "Cast inactivo",
   unavailable: "Sin conexión",
   unknown: "Sin datos",
   buffering: "Cargando",
@@ -156,7 +157,7 @@ $("#theme").onclick = () => {
   theme(document.documentElement.dataset.theme !== "dark");
   localStorage.hasscastTheme = document.documentElement.dataset.theme;
 };
-$("#logo").innerHTML = icon("cast");
+$("#logo").innerHTML = icon("tv");
 function head(title, sub, actions = "") {
   return `<div class="row heading"><div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div><div class="tools">${actions}</div></div>`;
 }
@@ -171,19 +172,28 @@ function tools(e) {
   if (data.status[e].countdown)
     return `<div class="controls">${btn("return", "rotate-ccw", "Finalizar cuenta atrás", e, "secondary")}${ib("stop", "square", "Detener", e)}</div>`;
   const mode = data.status[e].mode,
-    active = mode !== "stopped";
-  return `<div class="controls">${active ? ib("previous", "skip-back", "Anterior", e) : ""}
+    running = mode !== "stopped";
+  return `<div class="controls">${running ? ib("previous", "skip-back", "Anterior", e) : ""}
  ${mode === "playing" ? ib("pause", "pause", "Pausar", e, "primary") : ib(mode === "paused" ? "resume" : "play", "play", mode === "paused" ? "Reanudar" : "Reproducir", e, "primary")}
- ${active ? ib("next", "skip-forward", "Siguiente", e) + ib("stop", "square", "Detener", e) + ib("restart", "rotate-ccw", "Reiniciar", e) + ib("play", "list-video", "Cambiar playlist", e) : btn("assign", "pencil", "Configurar", e, "ghost")}</div>`;
+ ${running ? ib("next", "skip-forward", "Siguiente", e) + ib("stop", "square", "Detener", e) + ib("restart", "rotate-ccw", "Reiniciar", e) + ib("play", "list-video", "Cambiar playlist", e) : btn("assign", "pencil", "Configurar", e, "ghost")}</div>`;
+}
+function retired(e) {
+  const name = data.screens[e].name;
+  return (
+    btn("pair_tv", "tv", "Pasar a Google TV", e, "primary") +
+    ib("remove", "trash-2", "Quitar " + name, e)
+  );
 }
 function card([e, s]) {
+  if (!isTv(e))
+    return `<article class="screen"><div class="row"><h2>${esc(s.name)}</h2><span class="badge muted">Retirada</span></div>
+	 <div class="display">${icon("tv")}</div><p>Usaba Google Cast. Instala HassCast en el televisor y pásala aquí sin perder su playlist ni sus horarios.</p>
+	 <div class="controls">${retired(e)}</div></article>`;
   const st = data.status[e],
     p = data.lists[st.playlist || s.playlist],
     id = st.countdown ? null : st.image || p?.items[0].id;
   const detail = st.confirmed
-    ? isTv(e)
-      ? "Confirmada por el TV"
-      : "Confirmada por Cast"
+    ? "Confirmada por el TV"
     : st.fetched
       ? "Descarga solicitada"
       : "Estimada";
@@ -225,7 +235,7 @@ function groupControls() {
     ),
   ];
   if (!groups.includes(group)) group = "";
-  return `<div class="row group"><select id="group" aria-label="Grupo de pantallas">${opt("", "Todas las pantallas", group) + groups.map((g) => opt(g, g, group)).join("")}</select>${btn("multi", "cast", "Controlar selección", "", "secondary")}</div>`;
+  return `<div class="row group"><select id="group" aria-label="Grupo de pantallas">${opt("", "Todas las pantallas", group) + groups.map((g) => opt(g, g, group)).join("")}</select>${btn("multi", "list-video", "Controlar selección", "", "secondary")}</div>`;
 }
 function dashboard() {
   const n = keys(data.screens).length,
@@ -253,13 +263,13 @@ function screens() {
       "Pantallas",
       "Gestiona los televisores y sus playlists.",
       ib("discover", "refresh-cw", "Actualizar dispositivos") +
-        (keys(data.screens).length
+        (active().length
           ? btn("assign", "pencil", "Configurar varias", "", "secondary")
           : "") +
         btn("pair_tv", "tv", "Añadir Google TV", "", "primary"),
     ) +
     (keys(data.screens).some((e) => !isTv(e))
-      ? '<p class="warn">Las pantallas Google Cast funcionan en esta versión y se retirarán en la siguiente. Instala HassCast en esos televisores y añádelos como Google TV.</p>'
+      ? '<p class="warn">HassCast ya no usa Google Cast. Instala la app en esos televisores y pulsa Pasar a Google TV. Conservan su playlist, su grupo y sus horarios.</p>'
       : "") +
     (keys(data.screens).length
       ? groupControls() +
@@ -267,7 +277,9 @@ function screens() {
           .filter(([, s]) => !group || s.group === group)
           .map(
             ([e, s]) =>
-              `<article class="row line"><div class="name">${icon(isTv(e) ? "tv" : "monitor")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || "Sin grupo")}</span><b>${esc(data.lists[s.playlist]?.name || "Sin playlist")}</b><div class="tools">${(isTv(e) ? ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", "Permisos del mando", e) : "") + ib("assign", "pencil", "Editar", e) + ib("remove", "trash-2", "Quitar", e)}</div></article>`,
+              !isTv(e)
+                ? `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small></div></div><div class="tools">${retired(e)}</div></article>`
+                : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || "Sin grupo")}</span><b>${esc(data.lists[s.playlist]?.name || "Sin playlist")}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", "Permisos del mando", e) + ib("assign", "pencil", "Editar", e) + ib("remove", "trash-2", "Quitar", e)}</div></article>`,
           )
           .join("")
       : empty(
@@ -420,7 +432,7 @@ function planner() {
   );
 }
 function ruleEditor(id) {
-  if (!keys(data.screens).length || !keys(data.lists).length) {
+  if (!active().length || !keys(data.lists).length) {
     const n = keys(data.lists).length ? 1 : 3;
     form(
       "Prepara el contenido",
@@ -464,6 +476,7 @@ function ruleEditor(id) {
  <small>Gana el número más alto. En caso de empate se aplica el inicio más reciente y después el último horario creado.</small>
  <b>Pantallas</b>${groups.length ? `<label>Marcar grupo<select id="chooseGroup">${opt("", "Selección individual", "") + groups.map((g) => opt(g, g)).join("")}</select></label>` : ""}
  ${entries(data.screens)
+   .filter(([e]) => isTv(e) || r.targets.includes(e))
    .map(
      ([e, s]) =>
        `<label class="pick"><input type="checkbox" name="targets" value="${esc(e)}" ${r.targets.includes(e) ? "checked" : ""}>${esc(s.name)}<small>${esc(s.group)}</small></label>`,
@@ -527,7 +540,7 @@ function scheduleAction(act, id) {
     form(
       enabled ? "Activar programación" : "Desactivar programación",
       enabled
-        ? `<p>Los horarios pueden iniciar la reproducción ahora y tras reiniciar HassCast en estas pantallas.</p><b>${esc(affected.join(", "))}</b><p>El televisor podría cambiar de entrada.</p>`
+        ? `<p>Los horarios pueden iniciar la reproducción ahora y tras reiniciar HassCast en estas pantallas.</p><b>${esc(affected.join(", "))}</b>`
         : "<p>Se detendrán las presentaciones programadas. Las manuales continuarán.</p>",
       () => cmd({ action: act, enabled }),
       enabled ? "Activar" : "Desactivar",
@@ -608,7 +621,7 @@ function diagnostic([e, s]) {
  <div class="signal ${["offset", "order", "paused", "waiting"].includes(r.sync) ? "warn" : ""}">${icon("radio")} ${esc(syncNames[r.sync])}</div>
  ${ref ? `<small>${delta > 0 ? "+" : ""}${delta} ms respecto a ${esc(ref)} · ${r.peers + 1} pantallas</small>` : ""}
  <p><b>${esc(content)}</b>${r.image ? " · " + esc(data.images[r.image]?.name) : ""}</p>
- <small>${r.mode === "stopped" ? "Detenida" : r.confirmed ? (isTv(e) ? "El TV confirmó el contenido" : "Cast confirmó el contenido") : r.fetched ? "Descarga solicitada" : "Pendiente de confirmación"} · ${r.retries} reintentos</small>
+ <small>${r.mode === "stopped" ? "Detenida" : r.confirmed ? "El TV confirmó el contenido" : r.fetched ? "Descarga solicitada" : "Pendiente de confirmación"} · ${r.retries} reintentos</small>
  ${videoStatus(r.video)}
  <small>Consulta · ${esc(stamp(r.checked))}</small>
  ${r.error ? `<p class="warn">${esc(r.error)}</p>` : err ? `<p>Último error · ${esc(stamp(err.at))}<small>${esc(err.detail)}</small></p>` : ""}
@@ -616,7 +629,7 @@ function diagnostic([e, s]) {
 }
 function monitoring() {
   if (!data.screens[hScreen]) hScreen = "";
-  const screens = entries(data.screens);
+  const screens = entries(data.screens).filter(([e]) => isTv(e));
   return (
     head(
       "Monitoreo",
@@ -627,7 +640,7 @@ function monitoring() {
     ) +
     (screens.length
       ? `<section class="grid screens">${screens.map(diagnostic).join("")}</section>
- <p class="hint">El desfase compara los relojes de las pantallas con la misma playlist. Cast no mide el instante en que aparece cada imagen en el TV.</p>`
+ <p class="hint">El desfase compara los relojes de las pantallas con la misma playlist. No mide el instante en que aparece cada imagen en el TV.</p>`
       : empty(
           "monitor-check",
           "Sin pantallas asignadas",
@@ -690,9 +703,7 @@ function endPreview() {
   frameUrl = null;
 }
 function readYear() {
-  const d = readForm($("#yearForm"));
-  d.advance = Number(d.advance);
-  return d;
+  return readForm($("#yearForm"));
 }
 function showYear() {
   endPreview();
@@ -753,8 +764,6 @@ function yearPage() {
  }</select></label>
  ${btn("upload", "image-plus", "Subir a la biblioteca", "", "ghost")}
  <label>Saludo de medianoche<input required maxlength="42" name="headline" value="${esc(c.headline)}"></label>
- <label>Adelanto del vídeo en TV (s)<input required type="number" min="0" max="30" name="advance" value="${c.advance}"></label>
- <small>Si el televisor llega tarde, adelanta el vídeo entre 0 y 30 segundos. La vista previa usa la hora real.</small>
  <button type="submit" class="primary">${icon("check")}Guardar cuenta atrás</button></form></article></section>`
   );
 }
@@ -773,14 +782,14 @@ function yearSummary(plan) {
 }
 function yearPlanCard() {
   const p = data.countdown_schedule;
-  const active = val(data.status).some((s) => s.countdown);
-  if (p?.started || (!p && active)) return "";
-  const configured = keys(data.screens).length;
+  const running = val(data.status).some((s) => s.countdown);
+  if (p?.started || (!p && running)) return "";
+  const configured = active().length;
   return `<article class="sendYear yearPlan"><div class="row"><h2>${icon("calendar-days")} Inicio programado</h2><span class="badge ${p ? "ok" : ""}">${p ? "Programado" : "Sin programar"}</span></div>
  ${p ? yearSummary(p) : `<p>${configured ? "Elige la fecha, la hora y los televisores para una única emisión." : "Añade los televisores para elegir una fecha y hora de inicio. Puedes guardarlos sin playlist."}</p>`}
  <div class="tools">${p ? btn("planYear", "pencil", "Editar inicio", "", "secondary") + btn("cancelYear", "x", "Cancelar inicio", "", "ghost") : configured ? btn("planYear", "clock", "Programar inicio", "", "primary") : btn("assign", "monitor", "Configurar pantallas", "", "secondary")}</div></article>`;
 }
-function yearChoices(selected = [], ids = keys(data.screens)) {
+function yearChoices(selected = [], ids = active()) {
   return ids
     .map(
       (e) =>
@@ -811,7 +820,7 @@ function planYear(cancel) {
     `<div class="yearSummary"><b>Año Nuevo ${event.year} · ${esc(event.zone)}</b><small>La hora corresponde a la zona de la cuenta atrás.</small></div>
  <div class="fields"><label>Fecha de inicio<input type="date" name="date" required max="${last}" value="${p?.date || last}"></label><label>Hora de inicio<input type="time" name="time" required step="60" value="${p?.time || "23:50"}"></label></div>
  <b>Televisores</b>${yearChoices(p?.targets)}
- <small>Inicio único, incluso con la agenda semanal apagada. A la hora elegida, Cast puede encender estos televisores o cambiar su entrada.</small>`,
+ <small>Inicio único, incluso con la agenda semanal apagada. A la hora elegida, HassCast debe estar abierto en esos televisores.</small>`,
     async (d) => {
       const targets = new FormData(f).getAll("target");
       if (!targets.length) throw Error("Elige al menos una pantalla.");
@@ -831,12 +840,12 @@ function planYear(cancel) {
 
 function yearButtons() {
   $("#yearPlan").innerHTML = yearPlanCard();
-  $("#instantYear").hidden = !keys(data.screens).length;
-  const active = keys(data.status).filter((e) => data.status[e].countdown);
+  $("#instantYear").hidden = !active().length;
+  const running = keys(data.status).filter((e) => data.status[e].countdown);
   $("#yearActions").innerHTML =
-    btn("chooseYear", "cast", "Elegir pantallas", "", "secondary") +
-    (active.length
-      ? btn("endYear", "square", "Finalizar (" + active.length + ")")
+    btn("chooseYear", "monitor", "Elegir pantallas", "", "secondary") +
+    (running.length
+      ? btn("endYear", "square", "Finalizar (" + running.length + ")")
       : "");
 }
 async function setupYear() {
@@ -872,13 +881,11 @@ async function setupYear() {
 }
 function sendYear(end) {
   if (!end && editing) return toast("Guarda los cambios antes de emitir.");
-  const ids = keys(data.screens).filter(
-    (e) => !end || data.status[e].countdown,
-  );
+  const ids = active().filter((e) => !end || data.status[e].countdown);
   const event = data.new_year;
   const f = form(
     end ? "Finalizar cuenta atrás" : "Emitir cuenta atrás",
-    `<p>${end ? "Las pantallas elegidas volverán a la presentación anterior o al horario vigente." : esc("Año " + event?.year + " · " + event?.zone + ". Emitir puede encender el televisor o cambiar la entrada.")}</p>` +
+    `<p>${end ? "Las pantallas elegidas volverán a la presentación anterior o al horario vigente." : esc("Año " + event?.year + " · " + event?.zone + ". HassCast debe estar abierto en el televisor.")}</p>` +
       yearChoices([], ids),
     async () => {
       await cmd({
@@ -900,7 +907,7 @@ document.addEventListener("visibilitychange", () => {
 function settings() {
   return (
     head("Configuración", "Conexión de los televisores con HassCast.") +
-    `<article class="settings"><h2>Servidor multimedia</h2><p>${esc(data.base || "No se detectó una dirección local")}</p><p>Los televisores necesitan acceso a esta dirección por TCP. Si están en otra VLAN, permite solo este puerto hacia el servidor. Mantenlo fuera de Internet.</p>${btn("network", "pencil", "Configurar red", "", "secondary")}</article><article class="settings"><h2>Confirmación de la reproducción</h2><p>Estimada indica la imagen prevista por el reloj. Una solicitud de descarga prueba que se pidió el archivo. Confirmada indica que Cast o la app de Google TV informan de esa imagen en reproducción o pausa.</p><p>Cast inactivo describe el receptor. El televisor podría estar mostrando otra entrada.</p></article>`
+    `<article class="settings"><h2>Servidor multimedia</h2><p>${esc(data.base || "No se detectó una dirección local")}</p><p>Los televisores necesitan acceso a esta dirección por TCP. Si están en otra VLAN, permite solo este puerto hacia el servidor. Mantenlo fuera de Internet.</p>${btn("network", "pencil", "Configurar red", "", "secondary")}</article><article class="settings"><h2>Confirmación de la reproducción</h2><p>Estimada indica la imagen prevista por el reloj. Una solicitud de descarga prueba que se pidió el archivo. Confirmada indica que la app del televisor informa de ese contenido en reproducción o pausa.</p></article>`
   );
 }
 function draw() {
@@ -912,7 +919,6 @@ function draw() {
     })
     .join("");
   $("main").innerHTML =
-    (data.warning ? `<p class="warn">${esc(data.warning)}</p>` : "") +
     [
       dashboard,
       screens,
@@ -949,7 +955,7 @@ function form(title, html, save, submit = "Guardar") {
   return f;
 }
 function assign(id) {
-  const ids = id ? [id] : keys(data.screens);
+  const ids = id ? [id] : active();
   if (!ids.length) return pairTv();
   const f = form(
     "Asignar pantallas",
@@ -1001,7 +1007,7 @@ function assign(id) {
 }
 function access(id) {
   const s = data.screens[id];
-  if (!isTv(id) || (s.control !== false && s.choose !== false)) return "";
+  if (s.control !== false && s.choose !== false) return "";
   if (s.choose !== false) return "<small>El mando solo elige playlists</small>";
   return `<small>${s.control === false ? "Mando bloqueado" : "El mando no elige playlists"}</small>`;
 }
@@ -1051,23 +1057,27 @@ function transit({ type, duration }, below, above) {
     );
   above.animate(frames, time);
 }
-function pairTv() {
+function pairTv(old) {
+  const s = data.screens[old];
   form(
-    "Añadir Google TV",
+    s ? "Pasar a Google TV" : "Añadir Google TV",
     `<p>Abre HassCast en el televisor. Escribe aquí el código de 6 cifras que aparece en su pantalla.</p>
  <label>Código<input name="code" required inputmode="numeric" autocomplete="off" pattern="[0-9 ]{6,7}" title="6 cifras" placeholder="000 000"></label>
- <label>Nombre de la pantalla<input name="name" required maxlength="100" placeholder="Recepción"></label>
- <small>Si este televisor ya aparece como Google Cast, usa solo una de las dos pantallas. Emparejar no inicia la reproducción.</small>`,
+ <label>Nombre de la pantalla<input name="name" required maxlength="100" placeholder="Recepción" value="${esc(s?.name)}"></label>
+ <small>${s ? "Conserva la playlist, el grupo y los horarios de la pantalla anterior." : "Emparejar no inicia la reproducción."}</small>`,
     async (d) => {
       await cmd({
         action: "pair_tv",
         code: d.code.replaceAll(" ", ""),
         name: d.name,
+        replace: old || "",
       });
       group = "";
       page = 1;
       draw();
-      toast("Google TV añadido. Asígnale una playlist.");
+      toast(
+        s ? "Pantalla actualizada" : "Google TV añadido. Asígnale una playlist.",
+      );
     },
     "Emparejar",
   );
@@ -1075,9 +1085,7 @@ function pairTv() {
 function targets(id, command) {
   let ids = id
     ? [id]
-    : keys(data.screens).filter(
-        (e) => !group || data.screens[e].group === group,
-      );
+    : active().filter((e) => !group || data.screens[e].group === group);
   const choices = [
     ["play", "Reproducir desde el inicio"],
     ["pause", "Pausar"],
@@ -1095,7 +1103,7 @@ function targets(id, command) {
  ${id ? "" : "<small>Sincronizar copia la posición, el orden y la pausa de la primera pantalla marcada. Todas deben tener la misma playlist activa.</small>"}
  <div id="start"><label>Playlist<select name="playlist">${listOpts(id ? data.screens[id].playlist : "", "Usar la asignada a cada pantalla")}</select></label>
  ${data.automatic ? "<small>Reproducir o detener manualmente suspende los horarios de las pantallas elegidas hasta que pulses Volver al horario.</small>" : ""}
- <p>Al reproducir puedes cambiar la entrada del TV. Elegir una playlist común también actualiza la asignación.</p></div>`,
+ <p>Elegir una playlist común también actualiza la asignación.</p></div>`,
     async (d) => {
       await cmd({
         action: "control",
@@ -1139,7 +1147,7 @@ function editor(id, copy) {
      .map(([k, t]) => opt(k, t, String(change.duration)))
      .join("")}</select></label></div>
  <button type="button" id="transition" class="transition" aria-label="Ver la transición"></button>
- <small>Pulsa la muestra para repetirla. Se aplica en la app de Google TV. Google Cast usa su propio cambio de imagen.</small>
+ <small>Pulsa la muestra para repetirla. Así se verá en el televisor.</small>
  <p>Pulsa para añadir imágenes. Arrastra para ordenarlas y deja en blanco los tiempos individuales para usar el general.</p>
  <div class="picker">${val(data.images)
    .map(
@@ -1353,11 +1361,11 @@ document.onclick = async (event) => {
     if (act === "cancel") modal.close();
     if (act === "closepreview") preview.close();
     if (act === "assign") assign(id);
-    if (act === "pair_tv") pairTv();
+    if (act === "pair_tv") pairTv(id);
     if (act === "tv_access") accessForm(id);
     if (act === "discover") {
       await cmd({ action: "discover" });
-      toast(data.warning || "Dispositivos actualizados");
+      toast("Dispositivos actualizados");
     }
     if (
       [

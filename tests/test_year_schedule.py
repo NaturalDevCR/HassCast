@@ -1,4 +1,4 @@
-"""One-shot scheduling, using local clocks and simulated Cast only."""
+"""One-shot scheduling, using local clocks and simulated televisions only."""
 
 from datetime import datetime
 from unittest.mock import AsyncMock
@@ -7,14 +7,14 @@ from zoneinfo import ZoneInfo
 import pytest
 from library import Library
 from playback import Engine
-from test_hasscast import HEAD, A, B, FakeCast, prepare
+from test_hasscast import HEAD, A, B, FakePlayer, prepare
 from test_schedule import at
 
 
 @pytest.fixture
 async def calendar(tmp_path, aiohttp_client):
     lib = Library(tmp_path / "calendar.db")
-    engine = Engine(lib, FakeCast())
+    engine = Engine(lib, FakePlayer())
     await engine.discover()
     client = await prepare(engine, aiohttp_client)
     now = [at("31T19:00")]
@@ -112,7 +112,7 @@ async def test_one_shot_with_custom_zone(calendar):
     assert e.player.calls[-1] == (A, "stop")
 
 
-async def test_restart_group_and_busy(calendar, tmp_path):
+async def test_restart_group(calendar, tmp_path):
     e, c, now = calendar
     assert (await plan(c, targets=[A, B])).status == 200
     assert not e.player.calls
@@ -123,13 +123,12 @@ async def test_restart_group_and_busy(calendar, tmp_path):
         await engine.discover()
         now[0] = at("31T23:51")
         engine.clock = e.clock
-        e.player.states[B].update(state="playing", app="other", content="external")
-        for screen in (A, B, B):
+        for screen in (A, B):
             await engine.tick(screen)
-        assert [call[0] for call in e.player.calls] == [A]
-        assert db.config["countdown_schedule"]["targets"] == [A]
+        assert [call[0] for call in e.player.calls] == [A, B]
         now[0] = at("31T23:59") + 181
-        await engine.tick(A)
+        for screen in (B, A):
+            await engine.tick(screen)
         assert not engine.sessions and not db.config["countdown_schedule"]
         assert e.player.calls[-1] == (A, "stop")
     finally:

@@ -5,7 +5,7 @@ import logging
 import secrets
 
 from aiohttp import ClientError, web
-from cast import television
+from house import television
 
 PORT = 8100
 ACTIONS = {
@@ -46,16 +46,16 @@ async def announce(player, key):
 
 def summary(engine):
     data = engine.snapshot()
+    screens = {e: s for e, s in data["screens"].items() if television(e)}
     return {
         "api": 1,
         "automatic": data["automatic"],
         "holds": data["holds"],
-        "screens": data["screens"],
-        "kinds": {e: "tv" if television(e) else "cast" for e in data["screens"]},
-        "status": data["status"],
+        "screens": screens,
+        "kinds": dict.fromkeys(screens, "tv"),
+        "status": {e: data["status"][e] for e in screens},
         "cast": {
-            e: data["devices"].get(e, {}).get("state", "unavailable")
-            for e in data["screens"]
+            e: data["devices"].get(e, {}).get("state", "unavailable") for e in screens
         },
         "lists": {i: p["name"] for i, p in data["lists"].items()},
         "images": {i: r["name"] for i, r in data["images"].items()},

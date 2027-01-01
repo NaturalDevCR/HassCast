@@ -10,8 +10,8 @@ from aiohttp import ClientError, WSMsgType
 from library import Library
 from playback import Engine
 from server import management, receiver
-from test_hasscast import HEAD, A, FakeCast, prepare
-from tv import Router, TvHub
+from test_hasscast import HEAD, A, B, FakePlayer, prepare
+from tv import TvHub
 
 PROTOCOL = json.loads(Path(__file__).with_name("tv_protocol.json").read_text())
 
@@ -86,13 +86,14 @@ async def until(condition):
 @pytest.fixture
 async def house(tmp_path, aiohttp_client):
     lib = Library(tmp_path / "tv.db")
-    hub = TvHub(lib)
-    engine = Engine(lib, Router(FakeCast(), hub))
+    hub = TvHub(lib, FakePlayer())
+    engine = Engine(lib, hub)
     now = [1000.0]
     engine.monotonic = hub.monotonic = lambda: now[0]
     lan = await aiohttp_client(receiver(engine, hub.attach(engine, asyncio.Lock())))
+    for e in (A, B):
+        lib.televisions[e] = dict(secret="unused", model="Absent")
     await engine.discover()
-    engine.player.calls = engine.player.cast.calls
     await prepare(engine, aiohttp_client)
     panel = await aiohttp_client(management(engine, "127.0.0.1", tv=hub))
     yield House(engine, hub, panel, lan, now)
@@ -190,7 +191,7 @@ async def test_authentication(house):
     assert screen in house.hub.links
 
 
-async def test_television_and_cast_share_a_playlist(house):
+async def test_two_televisions_share_a_playlist(house):
     e = house.engine
     screen, secret = await house.pair()
     ws = await house.connect(screen, secret)
@@ -198,7 +199,6 @@ async def test_television_and_cast_share_a_playlist(house):
     pid = next(iter(e.lib.config["lists"]))
     await e.control(dict(command="play", targets=[A, screen], playlist=pid))
     assert e.sessions[A].epoch == e.sessions[screen].epoch
-    assert [c[0] for c in e.player.cast.calls] == [A]
     show = await expect(ws, "show")
     items = [i["id"] for i in e.lib.config["lists"][pid]["items"]]
     assert [show["image"]["id"], show["next"]["id"]] == items
@@ -270,7 +270,7 @@ async def test_offline_television_resumes_on_reconnect(house):
 
 async def test_picture_from_a_previous_run_is_cleared(house):
     screen, secret = await house.pair()
-    ws = await house.connect(screen, secret, "playing", "http://old/cast/x.jpg")
+    ws = await house.connect(screen, secret, "playing", "http://old/show/x.jpg")
     await expect(ws, "welcome")
     # It is a leftover, not foreign content that should block HassCast.
     assert house.engine.devices[screen]["state"] == "idle"
@@ -376,7 +376,7 @@ async def test_panel_sets_each_permission_on_its_own(house):
     saved = e.lib.config["screens"]
     assert saved[screen]["control"] is saved[screen]["choose"] is False
     assert saved[other]["control"] is saved[other]["choose"] is True
-    for bad in (dict(id=A, control=True, choose=True), dict(id=screen, control=1)):
+    for bad in (dict(id="tv:absent", control=True, choose=True), dict(id=screen, control=1)):
         bad = {"choose": True, **bad}
         assert (await house.command(action="tv_access", **bad)).status == 400
 
@@ -448,19 +448,40 @@ async def test_credentials_persist(house, tmp_path):
     lib.db.close()
 
 
-async def test_cast_outage_does_not_hide_televisions(house):
+async def test_home_assistant_outage_does_not_hide_televisions(house):
     e = house.engine
     screen, secret = await house.pair()
 
     async def fail():
         raise ClientError
 
-    e.player.cast.discover = fail
+    house.hub.house.timezone = house.hub.house.local_ip = fail
     e.devices.clear()
     ws = await house.connect(screen, secret)
     await expect(ws, "welcome")
     await e.discover()
-    assert e.discovery_error and e.devices[screen]["state"] == "idle"
+    assert e.devices[screen]["state"] == "idle"
+
+
+async def test_television_takes_the_place_of_a_cast_screen(house):
+    lib = house.engine.lib
+    old = "media_player.sala"
+    pid = next(iter(lib.config["lists"]))
+    row = dict(name="Sala", playlist=pid, quality="uhd", group="Planta 1")
+    rule = dict(id="r", name="Día", playlist=pid, targets=[A, old])
+    lib.save(
+        screens={old: row, **lib.config["screens"]}, rules={"r": rule}, holds=[old]
+    )
+    ask = await (await house.lan.post("/tv/pair", json={"model": "TV"})).json()
+    command = dict(action="pair_tv", code=ask["code"], name="Sala")
+    assert (await house.command(**command, replace="tv:absent")).status == 400
+    assert (await house.command(**command, replace=old)).status == 200
+    screen = next(iter(lib.config["screens"]))
+    new = lib.config["screens"][screen]
+    assert screen.startswith("tv:") and old not in lib.config["screens"]
+    assert {**new, **row} == new and new["replaces"] == old and new["control"]
+    assert lib.config["rules"]["r"]["targets"] == [A, screen]
+    assert lib.config["holds"] == [screen]
 
 
 async def test_running_engine_survives_a_television_restart(house):
@@ -491,7 +512,6 @@ async def test_running_engine_survives_a_television_restart(house):
         again = await expect(ws, "show")
         assert again["content"] != first["content"]
         assert screen not in e.errors
-        assert not e.player.cast.calls
     finally:
         loop.cancel()
         await asyncio.gather(loop, return_exceptions=True)

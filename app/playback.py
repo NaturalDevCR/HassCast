@@ -11,8 +11,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError
-from cast import Player, busy, owned, television
 from countdown import CELEBRATION, Live, target
+from house import Player, television
 from monitor import ACTIONS, synchronization
 from schedule import Window, resolve
 
@@ -105,7 +105,9 @@ class Engine:
         self.zone = None
         self.retry = {}
         self.failures = {}
-        self.blocked = {}
+        for e in lib.leases():
+            if not television(e):
+                lib.lease(e)
         self.leases = lib.leases()
         self._cache_key = None
         self._cached_rules = None
@@ -120,7 +122,6 @@ class Engine:
         self.errors = {}
         self.checked = {}
         self.locks = {}
-        self.discovery_error = ""
         self.observed = {}
         self.history = lib.history
         self.live = Live()
@@ -174,15 +175,11 @@ class Engine:
         except (ClientError, TimeoutError, ValueError, KeyError, TypeError):
             # Retain the last verified timezone through brief HA outages.
             pass
-        try:
-            ids = await self.player.discover()
-            self.devices = {
-                e: self.devices.get(e, dict(name=e, state="unknown")) for e in ids
-            }
-            await asyncio.gather(*(self.refresh(e) for e in ids))
-            self.discovery_error = ""
-        except (ClientError, TimeoutError, ValueError, KeyError):
-            self.discovery_error = "No se pudo consultar Google Cast en Home Assistant."
+        ids = await self.player.discover()
+        self.devices = {
+            e: self.devices.get(e, dict(name=e, state="unknown")) for e in ids
+        }
+        await asyncio.gather(*(self.refresh(e) for e in ids))
         try:
             self.ip = await self.player.local_ip()
         except (ClientError, TimeoutError, ValueError, KeyError):
@@ -210,9 +207,6 @@ class Engine:
             ticket.fetched = True
             self.history.mark(ticket.event, self.clock())
 
-    def kind(self, e):
-        return "Televisor" if television(e) else "Entidad Cast"
-
     def wake(self, e):
         """A receiver is back. Retry now instead of waiting for the next attempt."""
         if e in self.retry:
@@ -228,23 +222,21 @@ class Engine:
             s = dict(
                 name=self.devices.get(e, {}).get("name", e),
                 state="unavailable",
-                app=None,
                 content="",
             )
         prior = self.devices.get(e, {}).get("state")
         offline = ("unavailable", "unknown")
         self.observed[e] = self.clock()
         if s["state"] in offline and prior not in offline:
-            self.event(e, "error", self.kind(e) + " sin conexión")
+            self.event(e, "error", "Televisor sin conexión")
         elif prior in offline and s["state"] not in offline:
-            self.event(e, "recovery", self.kind(e) + " disponible")
+            self.event(e, "recovery", "Televisor disponible")
         ticket = self.tickets.get(s["content"])
         if (
             ticket
             and ticket.entity == e
             and not ticket.confirmed
             and s["state"] in ("playing", "paused")
-            and owned(s, {s["content"]})
         ):
             ticket.confirmed = True
             self.history.mark(ticket.event, self.clock(), True)
@@ -324,7 +316,6 @@ class Engine:
                 e: dict(name=d["name"], state=d["state"])
                 for e, d in self.devices.items()
             },
-            warning=self.discovery_error,
             timezone=self.zone.key if self.zone else "",
             today=datetime.fromtimestamp(self.clock(), self.zone).date().isoformat()
             if self.zone
@@ -403,7 +394,7 @@ class Engine:
         self.last.pop(e, None)
 
     def retire_countdown(self, e):
-        """Manual overrides and busy receivers must never be automatically reclaimed."""
+        """Manual overrides must never be automatically reclaimed."""
         plan = self.lib.config["countdown_schedule"]
         if not plan or not plan["started"] or e not in plan["targets"]:
             return
@@ -434,7 +425,6 @@ class Engine:
         if current and current.playlist.get("live") == event:
             return
         self.clear_retry(e)
-        self.blocked.pop(e, None)
         self.begin_temporary(
             e, self.monotonic(), event["midnight"] + CELEBRATION - wall, event
         )
@@ -449,6 +439,11 @@ class Engine:
         action = d["command"]
         if not targets or any(e not in screens for e in targets):
             raise ValueError("Selecciona una pantalla configurada.")
+        if any(not television(e) for e in targets):
+            raise ValueError(
+                "Esa pantalla usaba Google Cast. Instala HassCast en el televisor y "
+                "añádelo como Google TV."
+            )
         if action == "select":
             pid = d["playlist"]
             if pid not in lists:
@@ -530,7 +525,6 @@ class Engine:
         orders = {}
         for e in targets:
             self.clear_retry(e)
-            self.blocked.pop(e, None)
             if action in ("return", "stop", "image", "play", "auto"):
                 self.retire_countdown(e)
             if action in ("play", "stop", "auto"):
@@ -582,7 +576,7 @@ class Engine:
             if state["state"] in ("unavailable", "unknown"):
                 self.defer(e, "Parada pendiente por desconexión.")
                 return
-            if owned(state, self.known_urls(e, state)):
+            if state["content"] in self.known_urls(e, state):
                 try:
                     await self.player.stop(e)
                     self.checked.pop(e, None)
@@ -619,15 +613,11 @@ class Engine:
         if not window:
             if not self.zone and self.lib.config["automatic"] and not follow:
                 return
-            self.blocked.pop(e, None)
             if session or (
                 e in self.leases and self.monotonic() >= self.retry.get(e, 0)
             ):
                 await self.finish(e)
             return
-        if self.blocked.get(e) == window.key and not follow:
-            return
-        self.blocked.pop(e, None)
         epoch = self.monotonic() - (self.clock() - window.start)
         playlist = self.lib.config["lists"][window.playlist]
         if (
@@ -647,7 +637,7 @@ class Engine:
 
     async def tick(self, e, follow=False):
         async with self.locks.setdefault(e, asyncio.Lock()):
-            if e not in self.lib.config["screens"]:
+            if e not in self.lib.config["screens"] or not television(e):
                 return
             self.scheduled_countdown(e)
             current = self.sessions.get(e)
@@ -714,18 +704,8 @@ class Engine:
                 self.defer(e, "Sin conexión.")
                 self.last.pop(e, None)
                 return
-            urls = self.known_urls(e, state)
-            if busy(state, urls):
-                if session.window:
-                    self.blocked[e] = session.window.key
-                self.event(
-                    e, "error", "Otro contenido activo. HassCast cedió la pantalla."
-                )
-                self.expire(e)
-                self.errors[e] = "Otro contenido activo. HassCast cedió la pantalla."
-                return
-            # Re-read the timeline after the HA round trip, even after a long outage.
-            if previous and not owned(state, urls):
+            # Re-read the timeline after the round trip, even after a long outage.
+            if previous and state["content"] not in self.known_urls(e, state):
                 if now < previous.created + 10:
                     return
                 if not self.failures.get(e):
@@ -734,7 +714,7 @@ class Engine:
             elif not changed(now):
                 stale = state["content"] != self.last.get(e)
                 # A television may pause the countdown on its own.
-                local_pause = television(e) and state["state"] == "paused"
+                local_pause = state["state"] == "paused"
                 if (
                     event
                     and not local_pause
@@ -784,15 +764,15 @@ class Engine:
                 quality = self.lib.config["screens"][e]["quality"]
             if (session.window or e in self.temporary) and (
                 e not in self.leases
-                or not self.leases[e].startswith(self.base + "/cast/")
+                or not self.leases[e].startswith(self.base + "/show/")
             ):
-                prefix = f"{self.base}/cast/{secrets.token_urlsafe(18)}-"
+                prefix = f"{self.base}/show/{secrets.token_urlsafe(18)}-"
                 self.lib.lease(e, prefix)
                 self.leases[e] = prefix
             if not session.window and e not in self.temporary and e in self.leases:
                 self.lib.lease(e)
                 del self.leases[e]
-            prefix = self.leases.get(e, f"{self.base}/cast/")
+            prefix = self.leases.get(e, f"{self.base}/show/")
             suffix = "/index.m3u8" if event else ".jpg"
             url = f"{prefix}{secrets.token_urlsafe(24)}{suffix}"
             ticket = self.tickets[url] = Ticket(
@@ -815,12 +795,7 @@ class Engine:
                     self.event(e, "recovery", "Envío recuperado", item)
                 self.clear_retry(e)
             except (ClientError, TimeoutError, ValueError):
-                self.defer(
-                    e,
-                    "El televisor no recibió el envío."
-                    if television(e)
-                    else "Home Assistant no confirmó el envío.",
-                )
+                self.defer(e, "El televisor no recibió el envío.")
 
     async def run(self):
         tasks = {}
@@ -841,7 +816,7 @@ class Engine:
                                 "Error al actualizar una pantalla"
                             )
                             self.defer(e, "Error de reproducción.")
-                for e in self.lib.config["screens"]:
+                for e in filter(television, self.lib.config["screens"]):
                     if e not in tasks:
                         tasks[e] = asyncio.create_task(self.tick(e))
                 if (
