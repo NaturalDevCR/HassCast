@@ -57,6 +57,8 @@ def playing(engine, e, status):
         title=asset.get("name", ""),
         content=asset.get("uri") or f"hasscast/item/{item}",
         kind="video" if "video" in asset or "stream" in asset else "image",
+        # Its revision, which tells Home Assistant when to ask for it again.
+        picture=None if "stream" in asset else asset.get("rev"),
     )
     duration = session.clips.get(item)
     if duration:
@@ -90,6 +92,8 @@ def summary(engine):
         "lists": {i: p["name"] for i, p in data["lists"].items()},
         "images": {i: r["name"] for i, r in data["images"].items()},
         "videos": [i for i, r in data["images"].items() if "video" in r],
+        # This version has /picture. Earlier ones do not.
+        "pictures": True,
     }
 
 
@@ -130,10 +134,22 @@ def integration(engine, mutex, key, outside=None):
         ready = engine.lib.images[i].get("video", {"ready": True})["ready"]
         return web.json_response({"id": i, "ready": ready})
 
+    async def picture(request):
+        """What Home Assistant shows on its cards and in its media browser."""
+        i = request.match_info["id"]
+        playlist = engine.lib.config["lists"].get(i)
+        if playlist:
+            i = playlist["items"][0]["id"]
+        data = engine.lib.file(i, request.match_info["kind"])
+        if not data:
+            raise web.HTTPNotFound()
+        return web.Response(body=data, content_type="image/jpeg")
+
     app = web.Application(middlewares=[auth], client_max_size=65536)
     app.add_routes(
         [
             web.get("/state", get_state),
+            web.get("/picture/{id}/{kind:hd|thumb}", picture),
             web.post("/control", post),
             web.post("/library", store),
         ]

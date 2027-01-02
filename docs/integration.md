@@ -1,6 +1,6 @@
 # HassCast for Home Assistant
 
-The HassCast app manages the library, the playlists, the schedule and the screens. This custom integration controls it from automations, dashboards and actions. It needs Home Assistant OS with Core 2026.12.0 or later. Media playback and `hasscast.import_media` need the HassCast app 0.7.0 or later.
+The HassCast app manages the library, the playlists, the schedule and the screens. This custom integration controls it from automations, dashboards and actions. It needs Home Assistant OS with Core 2026.12.0 or later. Media playback and `hasscast.import_media` need the HassCast app 0.7.0 or later. Pictures on the cards and in the media browser need 0.8.0.
 
 ## Install with HACS
 
@@ -78,6 +78,7 @@ data:
 - With several targets in one action, the screens start together.
 - If the TV supports the format, playback starts once the file is ready. Otherwise the app converts it first, the state is `buffering` and playback starts later. H.264 video of up to 1080p in MP4 never needs a conversion.
 - `media_content_id` repeats the ID that was sent, so a script can recognize its own content. `media_title`, `media_duration` and the position are available too.
+- The picture of the entity is the content on screen. For a video, it is its first frame. Streams and the countdown have none.
 - Cameras that only offer WebRTC or MJPEG, and protected services such as Netflix, do not work.
 
 ### Save to the library

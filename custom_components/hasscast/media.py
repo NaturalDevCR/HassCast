@@ -61,7 +61,7 @@ def folder(title, media_id, children=None):
     )
 
 
-def leaf(title, media_id, media_class):
+def leaf(title, media_id, media_class, thumbnail):
     return BrowseMedia(
         media_class=media_class,
         media_content_id=media_id,
@@ -69,16 +69,17 @@ def leaf(title, media_id, media_class):
         title=title,
         can_play=True,
         can_expand=False,
+        thumbnail=thumbnail(media_id),
     )
 
 
-async def browse(hass, data, media_id):
+async def browse(hass, data, media_id, thumbnail):
     if media_id == PLAYLIST:
         rows = sorted(data["lists"].items(), key=lambda r: r[1].lower())
         return folder(
             "Playlists",
             PLAYLIST,
-            [leaf(n, PLAYLIST + i, MediaClass.PLAYLIST) for i, n in rows],
+            [leaf(n, PLAYLIST + i, MediaClass.PLAYLIST, thumbnail) for i, n in rows],
         )
     if media_id == ITEM:
         rows = sorted(data["images"].items(), key=lambda r: r[1].lower())
@@ -91,6 +92,7 @@ async def browse(hass, data, media_id):
                     n,
                     ITEM + i,
                     MediaClass.VIDEO if i in videos else MediaClass.IMAGE,
+                    thumbnail,
                 )
                 for i, n in rows
             ],

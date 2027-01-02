@@ -7,7 +7,7 @@ from homeassistant.components.media_player import (
 from homeassistant.components.media_player import MediaPlayerEntityFeature as Feature
 
 from .entity import HassCastEntity, add_screens
-from .media import PLAYLIST, browse, origin
+from .media import ITEM, PLAYLIST, browse, origin
 
 OPTIONS = ("loop", "duration", "sound", "transition", "title")
 
@@ -56,6 +56,23 @@ class Player(HassCastEntity, MediaPlayerEntity):
     @property
     def media_content_type(self):
         return self.status.get("kind")
+
+    @property
+    def media_image_hash(self):
+        # Home Assistant asks for the picture again when this changes.
+        return self.status.get("picture")
+
+    async def async_get_media_image(self):
+        data = await self.coordinator.picture(self.status.get("image"), "hd")
+        return data, "image/jpeg" if data else None
+
+    async def async_get_browse_image(
+        self, media_content_type, media_content_id, media_image_id=None
+    ):
+        item = media_content_id.removeprefix(ITEM).removeprefix(PLAYLIST)
+        known = item in self.data["images"] or item in self.data["lists"]
+        data = await self.coordinator.picture(item, "thumb") if known else None
+        return data, "image/jpeg" if data else None
 
     @property
     def media_duration(self):
@@ -115,7 +132,12 @@ class Player(HassCastEntity, MediaPlayerEntity):
         )
 
     async def async_browse_media(self, media_content_type=None, media_content_id=None):
-        return await browse(self.hass, self.data, media_content_id or "")
+        def thumbnail(media_id):
+            if self.data.get("pictures"):
+                return self.get_browse_image_url("hasscast", media_id)
+            return None
+
+        return await browse(self.hass, self.data, media_content_id or "", thumbnail)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):

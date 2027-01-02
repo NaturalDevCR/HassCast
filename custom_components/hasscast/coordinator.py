@@ -74,6 +74,9 @@ class Client:
                         continue
                     if response.status == 400:
                         raise ServiceValidationError((await response.json())["error"])
+                    if path.startswith("picture/"):
+                        # It may have left the library a moment ago.
+                        return await response.read() if response.status == 200 else None
                     response.raise_for_status()
                     data = await response.json()
                     if path == "library":
@@ -104,6 +107,15 @@ class Coordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         return await self.client.request()
+
+    async def picture(self, item, kind):
+        """A JPEG of an item or playlist, or None when there is not any."""
+        if not item or not self.data.get("pictures"):
+            return None
+        try:
+            return await self.client.request(path=f"picture/{item}/{kind}")
+        except UpdateFailed:
+            return None
 
     async def together(self, action, screen, **options):
         """Home Assistant asks one entity at a time. Start all the screens at once."""

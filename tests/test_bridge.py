@@ -142,3 +142,24 @@ async def test_stop_cancels_return(linked):
         and not engine.temporary
         and engine.player.calls[-1] == (A, "stop")
     )
+
+
+async def test_pictures_for_home_assistant(linked):
+    engine, client, _ = linked
+    await engine.control({"command": "play", "targets": [A]})
+    state = await (await client.get("/state", headers=HEADERS)).json()
+    status = state["status"][A]
+    image = status["image"]
+    assert state["pictures"] and status["picture"] == engine.lib.images[image]["rev"]
+    assert "picture" not in state["status"][B]
+    path = f"/picture/{image}/thumb"
+    assert (await client.get(path)).status == 401
+    r = await client.get(path, headers=HEADERS)
+    assert r.content_type == "image/jpeg"
+    assert await r.read() == engine.lib.file(image, "thumb")
+    # A playlist shows its first item.
+    pid, row = next(iter(engine.lib.config["lists"].items()))
+    r = await client.get(f"/picture/{pid}/thumb", headers=HEADERS)
+    assert await r.read() == engine.lib.file(row["items"][0]["id"], "thumb")
+    for bad in ("/picture/unknown/thumb", f"/picture/{image}/uhd"):
+        assert (await client.get(bad, headers=HEADERS)).status == 404

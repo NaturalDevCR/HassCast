@@ -273,6 +273,25 @@ async def main():
                 await player.async_browse_media(
                     child.media_content_type, child.media_content_id
                 )
+            # Cards and the browser show the pictures of the library.
+            items = await player.async_browse_media("", "hasscast/item/")
+            assert all("browse_media" in c.thumbnail for c in items.children)
+            for child in items.children:
+                got = await player.async_get_browse_image(
+                    "hasscast", child.media_content_id
+                )
+                assert got[0] in (b"x", b"y") and got[1] == "image/jpeg", got
+            lists = await player.async_browse_media("", "hasscast/playlist/")
+            got = await player.async_get_browse_image(
+                "hasscast", lists.children[0].media_content_id
+            )
+            assert got[1] == "image/jpeg"
+            assert await player.async_get_browse_image("hasscast", "../state") == (
+                None,
+                None,
+            )
+            assert "&cache=" in hass.states.get(lobby).attributes["entity_picture"]
+            assert (await player.async_get_media_image())[0] in (b"x", b"y")
             found = await player.async_browse_media(
                 "", "media-source://media_source/local/clips"
             )
