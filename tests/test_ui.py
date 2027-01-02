@@ -78,6 +78,13 @@ async def test_interface(tmp_path, width, aiohttp_server):
         await page.reload()
         await press("Overview")
         await page.get_by_text("Terrace").wait_for()
+        await snap("retired")
+        # Labels must fit inside their buttons, not spill out of a round one.
+        assert not await page.evaluate(
+            "[...document.querySelectorAll('.controls button')]"
+            ".filter(b=>b.scrollWidth>b.clientWidth||b.scrollHeight>b.clientHeight)"
+            ".map(b=>b.innerText||b.title)"
+        )
         await press("Screens")
         await page.get_by_text("Google Cast · No longer works").wait_for()
         await press("Move to Google TV")

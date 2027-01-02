@@ -1,3 +1,7 @@
+## 0.7.1
+
+- Fixes the **Move to Google TV** button on the cards of retired screens. Its label no longer spills out of a round button.
+
 ## 0.7.0
 
 - **Videos in the library and in playlists**, up to 4 GB each and 4K on TVs that support it. MP4, MOV, MKV, WebM, AVI, MPEG, WMV and more. HassCast converts what a TV cannot play. Update the TV app to 1.1.0 to see them.
