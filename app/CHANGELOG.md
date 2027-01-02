@@ -1,3 +1,22 @@
+## 0.9.0
+
+Most of these functions need version 1.2.0 of the TV app. Earlier versions still work without them.
+
+New
+
+- **Rotation** of 90° or 270° for screens that hang upright, and **volume** for each screen, in **Screens → Rotation and volume**.
+- **Show the name on each TV**, to tell several apart.
+- **Text over the presentation** from an automation: a message, a moving line or a clock. Volume, names and texts need integration 0.8.0.
+- **Monitoring** shows the version of the TV app, the free space and whether the TV is too hot, with a notice when the app is old.
+- A TV that starts before the server, or loses it for more than a minute, repeats its last playlist.
+- 4K pictures use every pixel of a 4K TV.
+
+Changes
+
+- New upright pictures keep more detail. Upload the earlier ones again if they will fill an upright screen.
+- The TV shows the reason when the server rejects an order.
+- Disconnecting a TV in the app also deletes its copies of pictures and videos.
+
 ## 0.8.0
 
 New

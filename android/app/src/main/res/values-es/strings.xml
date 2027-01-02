@@ -24,6 +24,7 @@
     <string name="incompatible">Actualiza HassCast en este televisor y en Home Assistant para continuar.</string>
     <string name="press_ok">Pulsa OK para ver los controles</string>
     <string name="offline">Sin conexión. Se muestra la última imagen.</string>
+    <string name="offline_saved">Sin conexión. Se repite la playlist guardada.</string>
     <string name="paused">En pausa</string>
     <string name="play">Reproducir</string>
     <string name="pause">Pausar</string>
@@ -47,7 +48,7 @@
     <string name="autostart_off">Necesita permiso para mostrarse sobre otras apps.</string>
     <string name="autostart_unavailable">Este televisor no ofrece el permiso necesario.</string>
     <string name="privacy">Privacidad</string>
-    <string name="privacy_body">HassCast funciona en tu red local. El televisor guarda la dirección de tu Home Assistant, una clave de emparejamiento y una copia temporal de tus imágenes y vídeos.\n\nAl emparejar, envía el modelo del televisor a tu propio Home Assistant. Mientras está conectado, informa del contenido que se ve. Si Home Assistant envía una emisión, como la de una cámara, el televisor abre su dirección.\n\nEl desarrollador no recibe, vende ni comparte datos. No hay cuentas, anuncios ni analítica.\n\nPara borrarlo todo, desconecta este televisor o desinstala la app. El tráfico local no va cifrado, así que usa una red de confianza.</string>
+    <string name="privacy_body">HassCast funciona en tu red local. El televisor guarda la dirección de tu Home Assistant, una clave de emparejamiento, la última playlist y una copia temporal de tus imágenes y vídeos.\n\nAl emparejar, envía el modelo del televisor a tu propio Home Assistant. Mientras está conectado, informa del contenido que se ve, la versión de la app, el espacio libre y si el televisor está demasiado caliente. Si Home Assistant envía una emisión, como la de una cámara, el televisor abre su dirección.\n\nEl desarrollador no recibe, vende ni comparte datos. No hay cuentas, anuncios ni analítica.\n\nPara borrarlo todo, desconecta este televisor o desinstala la app. El tráfico local no va cifrado, así que usa una red de confianza.</string>
     <string name="disconnect">Desconectar este televisor</string>
     <string name="disconnect_body">El televisor olvida este Home Assistant. Quita también la pantalla en HassCast.</string>
     <string name="leave_demo">Salir de la demostración</string>

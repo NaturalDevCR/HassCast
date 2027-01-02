@@ -423,7 +423,12 @@ class Engine:
             status=status,
             base=self.base,
             devices={
-                e: dict(name=d["name"], state=d["state"], video=d.get("video", True))
+                e: dict(
+                    name=d["name"],
+                    state=d["state"],
+                    video=d.get("video", True),
+                    app=d.get("app"),
+                )
                 for e, d in self.devices.items()
             },
             timezone=self.zone.key if self.zone else "",

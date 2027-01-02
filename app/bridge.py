@@ -6,6 +6,7 @@ import secrets
 
 from aiohttp import ClientError, web
 from house import television
+from tv import percent
 from words import translate
 
 PORT = 8100
@@ -94,6 +95,8 @@ def summary(engine):
         "videos": [i for i, r in data["images"].items() if "video" in r],
         # This version has /picture. Earlier ones do not.
         "pictures": True,
+        # It also has the volume, identify and text actions.
+        "display": True,
     }
 
 
@@ -123,6 +126,15 @@ def integration(engine, mutex, key, outside=None):
         async with mutex:
             if d["command"] == "automatic":
                 engine.set_automatic(d["enabled"])
+            elif d["command"] == "volume":
+                level = percent(d["level"])
+                engine.player.display(engine.player.capable(d["targets"]), volume=level)
+            elif d["command"] == "identify":
+                await engine.player.identify(d["targets"])
+            elif d["command"] == "text":
+                engine.player.write(d["targets"], d)
+            elif d["command"] == "clear_text":
+                engine.player.erase(d["targets"])
             elif d["command"] in ACTIONS and isinstance(d["targets"], list):
                 await engine.control(d)
             else:

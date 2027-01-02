@@ -110,3 +110,49 @@ import_media:
     playlist:
       selector:
         text:
+
+identify:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+
+show_text:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player
+  fields:
+    text:
+      selector:
+        text:
+    style:
+      default: message
+      selector:
+        select:
+          translation_key: text_style
+          options:
+            - message
+            - ticker
+            - clock
+    position:
+      default: bottom
+      selector:
+        select:
+          translation_key: text_position
+          options:
+            - top
+            - bottom
+    duration:
+      selector:
+        number:
+          min: 5
+          max: 86400
+          mode: box
+          unit_of_measurement: s
+
+clear_text:
+  target:
+    entity:
+      integration: hasscast
+      domain: media_player

@@ -89,6 +89,36 @@
           "description": "Name or ID of a playlist that receives the content when it is ready."
         }
       }
+    },
+    "identify": {
+      "name": "Identify screens",
+      "description": "Show the name of each screen on its TV for 10 seconds."
+    },
+    "show_text": {
+      "name": "Show text",
+      "description": "Show a message, a moving line or a clock over the presentation, without interrupting it.",
+      "fields": {
+        "text": {
+          "name": "Text",
+          "description": "Up to 500 characters. Optional with the clock."
+        },
+        "style": {
+          "name": "Style",
+          "description": "How the text appears."
+        },
+        "position": {
+          "name": "Position",
+          "description": "Edge of the screen."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds on screen. Without it, the text stays until you remove it."
+        }
+      }
+    },
+    "clear_text": {
+      "name": "Remove text",
+      "description": "Remove the text that covers the presentation."
     }
   },
   "config": {
@@ -143,6 +173,21 @@
     "switch": {
       "schedule": {
         "name": "Schedule"
+      }
+    }
+  },
+  "selector": {
+    "text_style": {
+      "options": {
+        "message": "Message",
+        "ticker": "Moving line",
+        "clock": "Clock"
+      }
+    },
+    "text_position": {
+      "options": {
+        "top": "Top",
+        "bottom": "Bottom"
       }
     }
   }

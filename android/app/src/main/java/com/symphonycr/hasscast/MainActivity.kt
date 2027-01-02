@@ -32,4 +32,14 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { model.run() } }
         setContent { HassCast(model) }
     }
+
+    override fun onStart() {
+        super.onStart()
+        (application as App).visible = true
+    }
+
+    override fun onStop() {
+        (application as App).visible = false
+        super.onStop()
+    }
 }

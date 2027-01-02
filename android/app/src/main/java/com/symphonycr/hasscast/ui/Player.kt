@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -34,6 +36,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,8 @@ fun Player(model: Model, ui: Ui) {
     val root = remember { FocusRequester() }
     val now = ui.presentation
     val view = LocalView.current
+    val focus = LocalFocusManager.current
+    val turned = ui.rotation != 0
 
     // The screensaver may appear when nothing is moving.
     DisposableEffect(now.active) {
@@ -70,21 +75,40 @@ fun Player(model: Model, ui: Ui) {
             .fillMaxSize()
             .onPreviewKeyEvent { event ->
                 val open = { if (panel == Panel.None) panel = Panel.Controls }
-                mediaKey(model, event, open) || panel == Panel.None && arrows(model, now.stage, event, open)
+                when {
+                    mediaKey(model, event, open) -> true
+                    panel == Panel.None -> arrows(model, now.stage, event, open)
+                    else -> turned && steer(focus, ui.rotation, event)
+                }
             }
             .focusRequester(root)
             .focusable(),
     ) {
         when (val stage = now.stage) {
-            Stage.Blank -> Idle(ui)
-            is Stage.Slide -> Slides(stage, ui.base, ui.session, now.paused, model::drawn, model::troubled)
-            is Stage.Live -> Countdown(stage, ui.base, ui.clock, now.frozen, model::drawn)
+            Stage.Blank -> Box(Modifier.fillMaxSize().turned(ui.rotation)) { Idle(ui) }
+            is Stage.Slide -> Slides(
+                stage,
+                ui.base,
+                ui.session,
+                now.paused,
+                ui.rotation,
+                ui.volume,
+                model::drawn,
+                model::troubled,
+            )
+
+            is Stage.Live -> Countdown(stage, ui.base, ui.clock, now.frozen, ui.rotation, model::drawn)
         }
-        if (panel == Panel.None && now.stage != Stage.Blank) Hints(ui)
-        when (panel) {
-            Panel.None -> Unit
-            Panel.Controls -> Controls(model, ui) { panel = Panel.Settings }
-            Panel.Settings -> Settings(model, ui) { panel = Panel.Controls }
+        Box(Modifier.fillMaxSize().turned(ui.rotation)) {
+            // An old message may no longer be true. The time always is.
+            now.status?.overlay?.takeIf { !ui.lost || it.style == "clock" }?.let { Caption(it, ui.clock) }
+            if (panel == Panel.None && now.stage != Stage.Blank) Hints(ui)
+            when (panel) {
+                Panel.None -> Unit
+                Panel.Controls -> Controls(model, ui) { panel = Panel.Settings }
+                Panel.Settings -> Settings(model, ui) { panel = Panel.Controls }
+            }
+            if (ui.identifying) Identity(ui.name.ifEmpty { stringResource(R.string.app_name) })
         }
     }
 }
@@ -115,6 +139,20 @@ private fun arrows(model: Model, stage: Stage, event: KeyEvent, open: () -> Unit
         else -> return false
     }
     if (fresh(event)) action()
+    return true
+}
+
+/** Compose moves the focus as the panel is mounted. Follow what the person sees instead. */
+private fun steer(focus: FocusManager, rotation: Int, event: KeyEvent): Boolean {
+    val circle = listOf(FocusDirection.Up, FocusDirection.Right, FocusDirection.Down, FocusDirection.Left)
+    val pressed = when (event.key) {
+        Key.DirectionUp -> 0
+        Key.DirectionRight -> 1
+        Key.DirectionDown -> 2
+        Key.DirectionLeft -> 3
+        else -> return false
+    }
+    if (event.type == KeyEventType.KeyDown) focus.moveFocus(circle[(pressed + rotation / 90) % 4])
     return true
 }
 
@@ -154,12 +192,14 @@ private fun BoxScope.Hints(ui: Ui) {
         visible = false
     }
     Column(
-        Modifier.align(Alignment.BottomEnd).padding(Safe),
+        Modifier
+            .align(if (ui.presentation.status?.overlay?.position == "bottom") Alignment.TopEnd else Alignment.BottomEnd)
+            .padding(Safe),
         Arrangement.spacedBy(10.dp),
         Alignment.End,
     ) {
         if (visible) Pill(stringResource(R.string.paused))
-        if (ui.lost) Pill(stringResource(R.string.offline))
+        if (ui.lost) Pill(stringResource(if (ui.alone) R.string.offline_saved else R.string.offline))
     }
 }
 
@@ -217,7 +257,8 @@ private fun BoxScope.Controls(model: Model, ui: Ui, settings: () -> Unit) {
                 }
             }
         }
-        Row(Modifier.padding(start = 8.dp), Arrangement.spacedBy(12.dp)) {
+        // An upright screen needs two lines.
+        FlowRow(Modifier.padding(start = 8.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(12.dp)) {
             if (startable) {
                 Action(
                     stringResource(R.string.play),

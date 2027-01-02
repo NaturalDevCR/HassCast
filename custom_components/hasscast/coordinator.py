@@ -144,7 +144,8 @@ class Coordinator(DataUpdateCoordinator):
         errors = [
             data["status"][e]["error"] for e in targets if data["status"][e]["error"]
         ]
-        if errors and action not in ("select", "suspend"):
+        silent = ("select", "suspend", "volume", "identify", "text", "clear_text")
+        if errors and action not in silent:
             raise HomeAssistantError(" · ".join(dict.fromkeys(errors)))
 
     def resolve(self, key, name):

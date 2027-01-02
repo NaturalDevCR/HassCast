@@ -113,6 +113,7 @@ class SourceTest {
         }
         val auth = got.poll(1, TimeUnit.SECONDS)!!
         assertTrue(proof("secret", "n1", "tv:1") in auth && """"content":"old"""" in auth && "secret" !in auth)
+        assertTrue(""""language":"en"""" in auth && """"version":"${BuildConfig.VERSION_NAME}"""" in auth)
         assertEquals("""{"type":"command","command":"next"}""", got.poll(1, TimeUnit.SECONDS))
     }
 

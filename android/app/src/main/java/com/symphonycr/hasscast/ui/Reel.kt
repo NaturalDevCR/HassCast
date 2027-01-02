@@ -25,11 +25,14 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import com.symphonycr.hasscast.Video
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -43,19 +46,7 @@ import java.io.IOException
 class Reel(context: Context, cache: Cache, address: () -> Pair<String, String>) {
     private val player = ExoPlayer.Builder(context).build()
 
-    /** Files from HassCast. The address and the key are read late, because both may change. */
-    private val house = CacheDataSource.Factory()
-        .setCache(cache)
-        .setUpstreamDataSourceFactory(
-            ResolvingDataSource.Factory(DefaultHttpDataSource.Factory()) { spec ->
-                val (base, session) = address()
-                spec.buildUpon()
-                    .setUri("$base${spec.uri.encodedPath}?${spec.uri.encodedQuery.orEmpty()}".toUri())
-                    .setHttpRequestHeaders(mapOf("X-HassCast-Session" to session))
-                    .build()
-            },
-        )
-        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    private val house = house(cache, address)
     private val files = DefaultMediaSourceFactory(house)
 
     /** Streams from other places never receive the key of this television. */
@@ -76,6 +67,9 @@ class Reel(context: Context, cache: Cache, address: () -> Pair<String, String>) 
             field = value
             player.playWhenReady = moving && !value
         }
+
+    /** From 0 to 1, below the volume of the television. */
+    var volume by player::volume
 
     init {
         player.addListener(object : Player.Listener {
@@ -132,6 +126,8 @@ class Reel(context: Context, cache: Cache, address: () -> Pair<String, String>) 
             if (visible && !video.live) position = player.currentPosition
             if (error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED until 3000 || video.live) {
                 // The network may come back. Keep the last frame meanwhile.
+                // A missing file may have another version. The list starts again, because the key may change.
+                if (error.errorCode in missing) source = (source + 1) % video.sources.size
                 failures++
                 if (failures > 1) trouble(true)
                 delay(1500L * failures.coerceAtMost(6))
@@ -159,24 +155,64 @@ class Reel(context: Context, cache: Cache, address: () -> Pair<String, String>) 
     /** Stores the beginning of the next video, so it starts at once. */
     suspend fun warm(video: Video) {
         val path = video.sources.firstOrNull()?.takeIf { it.startsWith("/") } ?: return
-        val spec = DataSpec.Builder().setUri("hasscast:$path").setKey(path).setLength(HEAD).build()
-        try {
-            runInterruptible(Dispatchers.IO) {
-                CacheWriter(house.createDataSourceForDownloading(), spec, null, null).cache()
-            }
-        } catch (_: IOException) {
-            // It loads later, when its turn comes.
-        }
+        download(house, path, HEAD)
     }
 
     fun release() = player.release()
 
+    /** Only the slower surface can turn with the interface. */
     @Composable
-    fun Surface() = PlayerSurface(player, Modifier.aspectRatio(ratio))
+    fun Surface(turned: Boolean, modifier: Modifier = Modifier) = PlayerSurface(
+        player,
+        modifier.aspectRatio(ratio),
+        if (turned) SURFACE_TYPE_TEXTURE_VIEW else SURFACE_TYPE_SURFACE_VIEW,
+    )
 
     companion object {
         private const val HEAD = 16L * 1024 * 1024
+        private val missing = setOf(
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+        )
         private var shared: Cache? = null
+
+        /** Files from HassCast. The address and the key are read late, because both may change. */
+        private fun house(cache: Cache, address: () -> Pair<String, String>) = CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(
+                ResolvingDataSource.Factory(DefaultHttpDataSource.Factory()) { spec ->
+                    val (base, session) = address()
+                    spec.buildUpon()
+                        .setUri("$base${spec.uri.encodedPath}?${spec.uri.encodedQuery.orEmpty()}".toUri())
+                        .setHttpRequestHeaders(mapOf("X-HassCast-Session" to session))
+                        .build()
+                },
+            )
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+        private suspend fun download(house: CacheDataSource.Factory, path: String, length: Long) {
+            val spec = DataSpec.Builder().setUri("hasscast:$path").setKey(path).setLength(length).build()
+            try {
+                runInterruptible(Dispatchers.IO) {
+                    CacheWriter(house.createDataSourceForDownloading(), spec, null, null).cache()
+                }
+            } catch (_: IOException) {
+                // It loads later, when its turn comes.
+            }
+        }
+
+        /** The part of a video that is on this television, from 0 to 1. */
+        fun stored(context: Context, path: String): Float {
+            val cache = cache(context)
+            val length = ContentMetadata.getContentLength(cache.getContentMetadata(path))
+            return if (length <= 0) 0f else cache.getCachedBytes(path, 0, length).toFloat() / length
+        }
+
+        fun forget(context: Context) = cache(context).run { keys.toList().forEach(::removeResource) }
+
+        /** Loads the parts that playback skipped. */
+        suspend fun complete(context: Context, path: String, address: () -> Pair<String, String>) =
+            download(house(cache(context), address), path, C.LENGTH_UNSET.toLong())
 
         /** Repeated videos play from the television. Android may delete them when it needs space. */
         @Synchronized

@@ -45,11 +45,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Opens the app again after an error. Another process, because the first one ends. -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- Google Play closes the app to update it. -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

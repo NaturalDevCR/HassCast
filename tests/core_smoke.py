@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 # Packages of the app that the image of Home Assistant does not have.
 sys.modules["pillow_heif"] = SimpleNamespace(register_heif_opener=lambda: None)
@@ -218,7 +218,34 @@ async def main():
             await send("resume_schedule")
             assert not lib.config["holds"]
             descriptions = await service.async_get_all_descriptions(hass)
-            assert "hasscast" in descriptions and len(descriptions["hasscast"]) == 14
+            assert "hasscast" in descriptions and len(descriptions["hasscast"]) == 17
+            # What only the app shows. The tests of tv.py check its effect.
+            hub = TvHub(lib, cast)
+            hub.capable = hub.chosen = lambda targets: targets
+            cast.capable, cast.display = hub.capable, hub.display
+            cast.identify, cast.write, cast.erase = AsyncMock(), Mock(), Mock()
+            await send("identify")
+            assert cast.identify.await_count == 1
+            await send("show_text", text="Hola", style="ticker", duration=30)
+            targets, text = cast.write.call_args.args
+            assert set(targets) == {A, B}
+            assert (text["text"], text["style"], text["duration"]) == (
+                "Hola",
+                "ticker",
+                30,
+            )
+            await send("clear_text")
+            assert set(cast.erase.call_args.args[0]) == {A, B}
+            await hass.services.async_call(
+                "media_player",
+                "volume_set",
+                {"entity_id": players, "volume_level": 0.35},
+                blocking=True,
+            )
+            assert [s["volume"] for s in lib.config["screens"].values()] == [35, 35]
+            assert all(
+                hass.states.get(e).attributes["volume_level"] == 0.35 for e in players
+            )
             lobby = "media_player.hasscast_lobby"
 
             async def media(target, media_id, kind="video", **extra):

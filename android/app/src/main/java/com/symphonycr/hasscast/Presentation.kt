@@ -16,6 +16,13 @@ sealed interface Stage {
 
 enum class Shown { Waiting, Visible, Failed }
 
+/** The elements to show without the server, beginning after the one on screen. */
+fun ServerMessage.Saved.after(current: Picture?): List<Element> {
+    val at = items.indexOfFirst { it.image.id == current?.id }
+    // A single element that is already on screen stays there.
+    return if (at >= 0 && items.size == 1) emptyList() else items.drop(at + 1) + items.take(at + 1)
+}
+
 /** Pure playback state. The server owns the time, this only follows orders. */
 data class Presentation(
     val stage: Stage = Stage.Blank,

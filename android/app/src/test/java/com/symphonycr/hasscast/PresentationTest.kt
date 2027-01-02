@@ -59,4 +59,29 @@ class PresentationTest {
             assertFalse(p.active)
         }
     }
+
+    @Test
+    fun theSavedPlaylistContinuesAfterTheLastPicture() {
+        val c = Picture("c", "1", "/c")
+        val saved = ServerMessage.Saved(listOf(a, b, c).map { Element(it, 5.0) })
+        fun order(current: Picture?) = saved.after(current).joinToString("") { it.image.id }
+        assertEquals("abc", order(null))
+        assertEquals("bca", order(a))
+        assertEquals("abc", order(c))
+        assertEquals("abc", order(Picture("other", "1", "/x")))
+        val single = ServerMessage.Saved(listOf(Element(a, 5.0)))
+        assertTrue(single.after(a).isEmpty())
+        assertEquals(1, single.after(null).size)
+    }
+
+    @Test
+    fun repeatedErrorsEndTheApp() {
+        val hour = 3_600_000L
+        var times = emptyList<Long>()
+        for (at in listOf(hour, hour + 1, hour + 2)) times = restarts(times, at)!!
+        assertNull(restarts(times, hour + 3))
+        assertEquals(listOf(hour + 2, 2 * hour + 2), restarts(times, 2 * hour + 2)!!.takeLast(2))
+        // A clock that goes back must not keep the app closed.
+        assertEquals(listOf(5L), restarts(times, 5L))
+    }
 }

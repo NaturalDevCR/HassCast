@@ -26,6 +26,7 @@
     <string name="incompatible">Update HassCast on this TV and in Home Assistant to continue.</string>
     <string name="press_ok">Press OK for the controls</string>
     <string name="offline">No connection. Showing the last picture.</string>
+    <string name="offline_saved">No connection. Repeating the saved playlist.</string>
     <string name="paused">Paused</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
@@ -49,7 +50,7 @@
     <string name="autostart_off">Needs permission to display over other apps.</string>
     <string name="autostart_unavailable">This TV does not offer the required permission.</string>
     <string name="privacy">Privacy</string>
-    <string name="privacy_body">HassCast works on your local network. The TV stores the address of your Home Assistant, a pairing key and a temporary copy of your pictures and videos.\n\nWhen pairing, it sends the TV model to your own Home Assistant. While connected, it reports what is on screen. If Home Assistant sends a stream, such as a camera, the TV opens its address.\n\nThe developer does not receive, sell or share any data. There are no accounts, ads or analytics.\n\nTo delete everything, disconnect this TV or uninstall the app. Local traffic is not encrypted, so use a network you trust.</string>
+    <string name="privacy_body">HassCast works on your local network. The TV stores the address of your Home Assistant, a pairing key, the last playlist and a temporary copy of your pictures and videos.\n\nWhen pairing, it sends the TV model to your own Home Assistant. While connected, it reports what is on screen, the version of the app, the free space and whether the TV is too hot. If Home Assistant sends a stream, such as a camera, the TV opens its address.\n\nThe developer does not receive, sell or share any data. There are no accounts, ads or analytics.\n\nTo delete everything, disconnect this TV or uninstall the app. Local traffic is not encrypted, so use a network you trust.</string>
     <string name="disconnect">Disconnect this TV</string>
     <string name="disconnect_body">The TV forgets this Home Assistant. Remove the screen in HassCast as well.</string>
     <string name="leave_demo">Leave the demo</string>

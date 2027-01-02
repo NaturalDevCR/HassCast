@@ -38,14 +38,24 @@
       "automatic": false,
       "held": false,
       "temporary": false,
-      "countdown": false
+      "countdown": false,
+      "rotation": 90,
+      "volume": 40,
+      "overlay": {"style": "clock", "text": "Bienvenidos", "position": "top", "zone": "America/Costa_Rica"}
+    },
+    "identify": {"type": "identify", "seconds": 10},
+    "playlist": {
+      "type": "playlist",
+      "items": [{"image": {"id": "a", "revision": "r1", "path": "/tv/image/a/hd?v=r1"}, "seconds": 8.5}],
+      "transition": {"type": "slide", "duration": 800}
     },
     "revoked": {"type": "revoked"},
-    "error": {"type": "error", "code": "rejected", "message": "Selecciona una playlist."}
+    "error": {"type": "error", "code": "rejected", "message": "Selecciona una playlist.", "language": "es"}
   },
   "client": {
-    "auth": {"type": "auth", "api": 1, "screen": "tv:x", "proof": "hex", "state": "idle", "content": "", "video": {"h264": 2160, "hevc10": 2160}},
+    "auth": {"type": "auth", "api": 1, "screen": "tv:x", "proof": "hex", "state": "idle", "content": "", "video": {"h264": 2160, "hevc10": 2160}, "version": "1.2.0", "language": "es"},
     "state": {"type": "state", "state": "playing", "content": "http://192.168.1.2:8786/show/x.jpg", "problem": true},
+    "health": {"type": "health", "free": 6000000000, "total": 16000000000, "heat": 0},
     "command": {"type": "command", "command": "play", "playlist": "p"}
   }
 }

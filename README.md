@@ -35,7 +35,7 @@ In **New Year**, choose the time zone, the language, the background and the gree
 
 ## Google TV app
 
-The source is in [`android/`](android/). It plays the presentations with the transition of each playlist, follows the clock of the server, and lets the remote control that TV within the permissions set in the panel. See the [guide](app/DOCS.md#google-tv) and the [privacy policy](docs/privacidad.md).
+The source is in [`android/`](android/). It plays the presentations with the transition of each playlist, follows the clock of the server, and lets the remote control that TV within the permissions set in the panel. Without the server, it repeats the last playlist. See the [guide](app/DOCS.md#google-tv) and the [privacy policy](docs/privacidad.md).
 
 Google Cast is no longer used since version 0.7.0. Screens configured with Cast [move to the app](app/DOCS.md#move-from-google-cast) without losing their playlist, group or schedules.
 

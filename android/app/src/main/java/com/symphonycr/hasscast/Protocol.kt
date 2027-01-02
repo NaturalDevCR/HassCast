@@ -39,6 +39,14 @@ data class Transition(val type: String = "fade", val duration: Int = 800)
 @Serializable
 data class Playlist(val id: String, val name: String)
 
+/** Text over the presentation. The style stays as text, like the type of a transition. */
+@Serializable
+data class Overlay(val style: String, val text: String = "", val position: String = "bottom", val zone: String? = null)
+
+/** One element of a playlist and the seconds that it stays on screen. */
+@Serializable
+data class Element(val image: Picture, val seconds: Double)
+
 @Serializable
 sealed interface ServerMessage {
     @Serializable
@@ -80,7 +88,21 @@ sealed interface ServerMessage {
         val held: Boolean = false,
         val temporary: Boolean = false,
         val countdown: Boolean = false,
+        /** Degrees clockwise, for screens that hang upright. */
+        val rotation: Int = 0,
+        val volume: Int = 100,
+        val overlay: Overlay? = null,
     ) : ServerMessage
+
+    /** Shows the name of the screen, to tell several apart. */
+    @Serializable
+    @SerialName("identify")
+    data class Identify(val seconds: Int) : ServerMessage
+
+    /** The whole playlist, to repeat it when the server does not answer. */
+    @Serializable
+    @SerialName("playlist")
+    data class Saved(val items: List<Element>, val transition: Transition = Transition()) : ServerMessage
 
     @Serializable
     @SerialName("revoked")
@@ -88,7 +110,12 @@ sealed interface ServerMessage {
 
     @Serializable
     @SerialName("error")
-    data class Error(val code: String, val message: String = "") : ServerMessage
+    data class Error(
+        val code: String,
+        val message: String = "",
+        /** The language that this television asked for. Earlier servers only write in English. */
+        val language: String? = null,
+    ) : ServerMessage
 }
 
 @Serializable
@@ -102,11 +129,18 @@ sealed interface ClientMessage {
         val state: String,
         val content: String,
         val video: Map<String, Int>,
+        val version: String,
+        val language: String,
     ) : ClientMessage
 
     @Serializable
     @SerialName("state")
     data class State(val state: String, val content: String, val problem: Boolean = false) : ClientMessage
+
+    /** Bytes of storage, and the heat from 0 to 6 as Android measures it. */
+    @Serializable
+    @SerialName("health")
+    data class Health(val free: Long, val total: Long, val heat: Int?) : ClientMessage
 
     @Serializable
     @SerialName("command")

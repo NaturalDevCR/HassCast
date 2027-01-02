@@ -1,6 +1,6 @@
 # HassCast for Home Assistant
 
-The HassCast app manages the library, the playlists, the schedule and the screens. This custom integration controls it from automations, dashboards and actions. It needs Home Assistant OS with Core 2026.12.0 or later. Media playback and `hasscast.import_media` need the HassCast app 0.7.0 or later. Pictures on the cards and in the media browser need 0.8.0.
+The HassCast app manages the library, the playlists, the schedule and the screens. This custom integration controls it from automations, dashboards and actions. It needs Home Assistant OS with Core 2026.12.0 or later. Media playback and `hasscast.import_media` need the HassCast app 0.7.0 or later. Pictures on the cards and in the media browser need 0.8.0. Volume, `identify`, `show_text` and `clear_text` need 0.9.0 and version 1.2.0 of the app on the TV.
 
 ## Install with HACS
 
@@ -128,6 +128,9 @@ Use the **HassCast** players as targets. Select several in one action to send a 
 | `hasscast.import_media` | Save media to the library |
 | `hasscast.countdown` | Start the New Year animation now, with the settings saved in the app |
 | `hasscast.end_countdown` | End it before the automatic return, two minutes after midnight. Select only screens with an active countdown |
+| `hasscast.identify` | Show the name of each screen on its TV for 10 seconds |
+| `hasscast.show_text`, `hasscast.clear_text` | Put a [text over the presentation](#text-over-the-presentation) or remove it |
+| `media_player.volume_set` | Volume of the videos of the screen, below the volume of the TV |
 | `hasscast.resume_schedule` | Return to the general schedule. Without a matching schedule, the presentation stops |
 
 Read the IDs from the keys of `catalog.playlists` and `catalog.images`:
@@ -169,3 +172,20 @@ action: hasscast.resume_schedule
 target:
   entity_id: media_player.hasscast_reception
 ```
+
+### Text over the presentation
+
+The text does not interrupt or replace what plays. Each screen has one text, and a new one replaces it.
+
+```yaml
+action: hasscast.show_text
+target:
+  entity_id: media_player.hasscast_reception
+data:
+  text: We close at 6 PM today
+  style: ticker
+  position: bottom
+  duration: 600
+```
+
+`style` is `message` by default, `ticker` for a line that moves, or `clock` for the time of Home Assistant with an optional text. `position` is `top` or `bottom`. Without `duration`, from 5 to 86400 seconds, the text stays until `hasscast.clear_text`. Texts do not survive a restart of the app.

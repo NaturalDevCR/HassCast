@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.symphonycr.hasscast.Model
+import com.symphonycr.hasscast.Notice
 import com.symphonycr.hasscast.Target
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -22,7 +23,7 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable
 fun HassCast(model: Model) = Theme {
     val ui by model.ui.collectAsStateWithLifecycle()
-    var notice by remember { mutableStateOf<Int?>(null) }
+    var notice by remember { mutableStateOf<Notice?>(null) }
     LaunchedEffect(model) {
         model.notices.collectLatest {
             notice = it
@@ -36,6 +37,6 @@ fun HassCast(model: Model) = Theme {
             is Target.Pairing -> Code(ui, target.base) { model.go(Target.Setup) }
             else -> Player(model, ui)
         }
-        notice?.let { Pill(stringResource(it), Modifier.align(Alignment.TopCenter).padding(Safe)) }
+        notice?.let { Pill(it.text ?: stringResource(it.id), Modifier.align(Alignment.TopCenter).padding(Safe)) }
     }
 }

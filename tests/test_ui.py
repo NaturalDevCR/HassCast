@@ -276,6 +276,17 @@ async def test_google_tv(tmp_path, width, aiohttp_server):
         row = engine.lib.config["screens"][screen]
         assert row["control"] is True and row["choose"] is False
         await snap("tv-screens")
+        await press("Rotation and volume")
+        await page.locator("[name=rotation]").select_option("90")
+        await page.locator("[name=volume]").fill("40")
+        assert await page.locator("#modal output").inner_text() == "40"
+        await snap("tv-display")
+        await press("Save")
+        await page.locator("#modal").wait_for(state="hidden")
+        row = engine.lib.config["screens"][screen]
+        assert (row["rotation"], row["volume"]) == (90, 40)
+        await press("Show the name on each TV")
+        await page.get_by_text("The TV is offline.").wait_for()
         await press("Replace the TV")
         assert await page.locator("[name=name]").input_value() == "Reception"
         await page.locator("[name=code]").fill(hub.request("New TV")["code"])
@@ -291,6 +302,16 @@ async def test_google_tv(tmp_path, width, aiohttp_server):
         await page.locator("#modal").wait_for(state="hidden")
         await press("Monitoring")
         await page.locator(".diagnostic").wait_for()
+        health = dict(free=6 * 10**9, total=16 * 10**9, heat=3)
+        engine.devices[new] = dict(
+            name="TV",
+            state="idle",
+            content="",
+            app=dict(version="1.1.0", old=True, **health),
+        )
+        await page.get_by_text("App 1.1.0 · 6.0 GB free of 16.0 GB").wait_for()
+        await page.get_by_text("Update the HassCast app on this TV").wait_for()
+        await page.get_by_text("Check its ventilation").wait_for()
         await snap("tv-monitoring")
         await press("Screens")
         await press("Remove")

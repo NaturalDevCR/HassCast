@@ -5,6 +5,11 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.symphonycr.hasscast.ui.Shelf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -18,8 +23,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.util.Locale
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 sealed interface Target {
@@ -47,8 +55,17 @@ data class Ui(
     /** Turns the running time of this device into the clock of the server, in milliseconds. */
     val clock: Long? = null,
     val name: String = "",
+    val rotation: Int = 0,
+    val volume: Int = 100,
+    /** Shows the name in large letters for a moment. */
+    val identifying: Boolean = false,
+    /** Repeats the saved playlist until the server answers. */
+    val alone: Boolean = false,
     val presentation: Presentation = Presentation(),
 )
+
+/** A text of the app, or one that the server wrote in the language of the television. */
+data class Notice(@param:StringRes val id: Int, val text: String? = null)
 
 class Model(application: Application) : AndroidViewModel(application) {
     private val app = application as App
@@ -56,23 +73,40 @@ class Model(application: Application) : AndroidViewModel(application) {
     private val discovery = Discovery(app, house)
     private val store = app.store
 
+    private val shelf = Shelf(app)
+    private val saved = MutableStateFlow<ServerMessage.Saved?>(null)
+
     private val state = MutableStateFlow(
-        Ui(store.credential?.let { Target.Paired(it) } ?: Target.Setup),
+        initial(store.credential?.let { Target.Paired(it) } ?: Target.Setup),
     )
     val ui = state.asStateFlow()
 
-    private val messages = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    private val messages = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
     val notices = messages.asSharedFlow()
 
     private var source: Source? = null
     private var ticket: Pair<String, House.Ticket>? = null
+    private var identification: Job? = null
+
+    /** A television that starts first needs these before the server answers. */
+    private fun initial(target: Target) = if (target is Target.Paired) {
+        Ui(target, base = target.credential.base, rotation = store.rotation, volume = store.volume)
+    } else {
+        Ui(target)
+    }
+
+    private fun notice(id: Int) = messages.tryEmit(Notice(id))
 
     /** Runs while the app is on screen. Leaving it closes every connection. */
     suspend fun run() = state.map { it.target }.distinctUntilChanged().collectLatest {
         when (it) {
             Target.Setup -> search()
             is Target.Pairing -> pair(it.base)
-            is Target.Paired -> follow(LiveSource(app.http, it.credential, ::relocate, app.decoders), it.credential)
+            is Target.Paired -> follow(
+                LiveSource(app.http, it.credential, ::relocate, { decoders(app) }, ::spoken),
+                it.credential,
+            )
+
             Target.Demo -> {
                 val words = store.locale()?.let(app::createConfigurationContext) ?: app
                 follow(DemoSource(listOf(words.getString(R.string.demo_one), words.getString(R.string.demo_two))), null)
@@ -82,12 +116,16 @@ class Model(application: Application) : AndroidViewModel(application) {
 
     fun go(target: Target) {
         ticket = ticket?.takeIf { target == Target.Pairing(it.first) }
-        state.value = Ui(target)
+        state.value = initial(target)
     }
 
     fun disconnect() {
         store.credential = null
+        store.rotation = 0
+        store.volume = 100
+        keep(null)
         go(Target.Setup)
+        viewModelScope.launch { shelf.empty() }
     }
 
     fun drawn(content: String, ok: Boolean) =
@@ -149,6 +187,24 @@ class Model(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        val company = launch {
+            state.map { it.online }.distinctUntilChanged().collectLatest { online ->
+                if (credential == null) return@collectLatest
+                if (online) {
+                    while (true) {
+                        source.send(app.health())
+                        delay(5.minutes)
+                    }
+                }
+                perform()
+            }
+        }
+        val supplies = launch {
+            state.map { it.online to it.session }.distinctUntilChanged().collectLatest { (online, session) ->
+                if (credential == null || !online) return@collectLatest
+                saved.filterNotNull().collectLatest { shelf.fill(it) { state.value.base to session } }
+            }
+        }
         try {
             source.events { report() }.collect { event ->
                 when (event) {
@@ -156,6 +212,7 @@ class Model(application: Application) : AndroidViewModel(application) {
                         state.update {
                             it.copy(
                                 online = true,
+                                alone = false,
                                 incompatible = false,
                                 session = event.session,
                                 base = event.base,
@@ -172,16 +229,21 @@ class Model(application: Application) : AndroidViewModel(application) {
                     Event.Offline -> state.update { it.copy(online = false) }
                     Event.Incompatible -> state.update { it.copy(incompatible = true) }
                     Event.Rejected -> {
-                        messages.emit(R.string.revoked)
+                        notice(R.string.revoked)
                         disconnect()
                     }
 
-                    is Event.Message -> receive(event.message)
+                    is Event.Message -> {
+                        receive(event.message)
+                        if (credential != null) remember(event.message)
+                    }
                 }
             }
         } finally {
             reports.cancel()
             patience.cancel()
+            company.cancel()
+            supplies.cancel()
             state.update { it.copy(online = false) }
             this@Model.source = null
         }
@@ -189,14 +251,74 @@ class Model(application: Application) : AndroidViewModel(application) {
 
     private fun report() = state.value.presentation.report() ?: ClientMessage.State("idle", "")
 
-    private suspend fun receive(message: ServerMessage) {
+    private fun spoken() = store.language ?: Locale.getDefault().toLanguageTag()
+
+    private fun keep(playlist: ServerMessage.Saved?) {
+        saved.value = playlist
+        store.playlist = playlist
+    }
+
+    /** What the television needs when it starts before the server. */
+    private suspend fun remember(message: ServerMessage) = withContext(Dispatchers.IO) {
+        when (message) {
+            is ServerMessage.Status -> {
+                if (store.rotation != message.rotation) store.rotation = message.rotation
+                if (store.volume != message.volume) store.volume = message.volume
+            }
+
+            is ServerMessage.Saved -> keep(message.takeIf { it.items.isNotEmpty() })
+            // Nothing should play, so there is nothing to recover.
+            ServerMessage.Stop -> keep(null)
+            else -> Unit
+        }
+    }
+
+    /** Repeats the saved playlist. Runs until the server answers. */
+    private suspend fun perform() {
+        val empty = state.value.presentation.stage == Stage.Blank
+        // A server that only restarts comes back before this.
+        delay(if (empty) 10.seconds else 60.seconds)
+        val (stage, status) = state.value.presentation.run { stage to status }
+        val stopped = status != null && (status.mode != "playing" || status.temporary || status.countdown)
+        if (stopped || stage is Stage.Live || state.value.incompatible) return
+        val playlist = withContext(Dispatchers.IO) { store.playlist?.let { shelf.ready(it) } } ?: return
+        val items = playlist.after((stage as? Stage.Slide)?.image)
+        if (items.isEmpty()) return
+        var n = 0
+        while (true) {
+            val item = items[n % items.size]
+            val next = items[(n + 1) % items.size].image.takeIf { items.size > 1 }
+            val show = ServerMessage.Show("alone-${SystemClock.elapsedRealtime()}", item.image, next, playlist.transition)
+            state.update { it.copy(alone = true, presentation = it.presentation.receive(show)) }
+            if (next == null) awaitCancellation()
+            delay(item.seconds.seconds)
+            n++
+        }
+    }
+
+    private fun identify(time: Int) {
+        identification?.cancel()
+        identification = viewModelScope.launch {
+            state.update { it.copy(identifying = true) }
+            delay(time.coerceIn(1, 60).seconds)
+            state.update { it.copy(identifying = false) }
+        }
+    }
+
+    private fun receive(message: ServerMessage) {
+        if (message is ServerMessage.Identify) identify(message.seconds)
         if (message is ServerMessage.Error) {
-            messages.emit(if (message.code == "disabled") R.string.locked else R.string.rejected)
+            val text = message.message.takeIf { message.language != null && it.isNotBlank() }
+            messages.tryEmit(
+                if (message.code == "disabled") Notice(R.string.locked) else Notice(R.string.rejected, text),
+            )
         }
         state.update {
             it.copy(
                 presentation = it.presentation.receive(message),
                 name = (message as? ServerMessage.Status)?.name ?: it.name,
+                rotation = (message as? ServerMessage.Status)?.rotation ?: it.rotation,
+                volume = (message as? ServerMessage.Status)?.volume ?: it.volume,
             )
         }
     }
@@ -207,12 +329,12 @@ class Model(application: Application) : AndroidViewModel(application) {
         val now = state.value
         val status = now.presentation.status
         when {
-            !now.online -> messages.tryEmit(R.string.not_connected)
+            !now.online -> notice(R.string.not_connected)
             status != null && !(if (playlist != null) status.choose else status.control) ->
-                messages.tryEmit(R.string.locked)
+                notice(R.string.locked)
 
             source?.send(ClientMessage.Command(command, playlist)) != true ->
-                messages.tryEmit(R.string.not_connected)
+                notice(R.string.not_connected)
         }
     }
 
@@ -224,12 +346,13 @@ class Model(application: Application) : AndroidViewModel(application) {
 
             now.status?.mode == "playing" -> command("pause")
             now.status?.mode == "paused" -> command("resume")
+            !state.value.online -> notice(R.string.not_connected)
         }
     }
 
     fun skip(command: String) {
-        val now = state.value.presentation
-        if (now.stage is Stage.Slide && now.status?.temporary != true) command(command)
+        // The next of temporary content is the presentation that it interrupted.
+        if (state.value.presentation.stage is Stage.Slide) command(command)
     }
 
     var autostart

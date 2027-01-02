@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 from library import TRANSITION, uid
 from media import VOICES, direct, universal
+from words import translate
 
 API = {"min": 1, "max": 1}
 COMMANDS = {"play", "pause", "resume", "next", "previous", "stop", "auto"}
@@ -20,6 +21,32 @@ PAIRING = 300
 PENDING = 5
 MISTAKES = 10
 LEFTOVER = 3
+# The app that this server was made for. Earlier ones work with fewer functions.
+LATEST = "1.2.0"
+TURNS = (0, 90, 270)
+OVERLAYS = ("message", "ticker", "clock")
+OLD = "Update the HassCast app on the TV to use this."
+
+
+def percent(n):
+    if type(n) is not int or not 0 <= n <= 100:
+        raise ValueError("Choose a volume from 0 to 100.")
+    return n
+
+
+def turn(n):
+    if type(n) is not int or n not in TURNS:
+        raise ValueError("Choose a rotation from the list.")
+    return n
+
+
+def older(version):
+    """Whether an app is missing functions of this server."""
+
+    def parts(text):
+        return [int(n) if n.isdecimal() else 0 for n in text.split(".")]
+
+    return not version or parts(version) < parts(LATEST)
 
 
 @dataclass
@@ -39,6 +66,11 @@ class Link:
     problem: bool = False
     # Tallest picture that the television decodes, by codec. None before 1.1.0.
     video: dict | None = None
+    # What the television says about itself since 1.2.0.
+    version: str | None = None
+    language: str | None = None
+    health: dict = field(default_factory=dict)
+    playlist: dict | None = None
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     status: dict | None = None
 
@@ -60,12 +92,34 @@ class Link:
             raise ValueError("Invalid capabilities.")
         self.video = decoders
 
+    def introduce(self, data):
+        version, language = data.get("version"), data.get("language")
+        for text in (version, language):
+            if text is not None and (not isinstance(text, str) or len(text) > 30):
+                raise ValueError("Invalid introduction.")
+        self.version, self.language = version, language
+
+    def measure(self, data):
+        """Free and total bytes of storage, and the heat from 0 to 6 of Android."""
+        row = {k: data.get(k) for k in ("free", "total", "heat")}
+        if any(v is not None and (type(v) is not int or v < 0) for v in row.values()):
+            raise TypeError("Invalid state.")
+        self.health = row
+
     async def send(self, **message):
         try:
             async with asyncio.timeout(5):
                 await self.ws.send_json(message)
         except (ConnectionError, RuntimeError) as exc:
             raise ValueError("The TV is offline.") from exc
+
+    async def refuse(self, code, message):
+        await self.send(
+            type="error",
+            code=code,
+            message=translate(message, self.language),
+            language=self.language,
+        )
 
 
 class TvHub:
@@ -79,6 +133,8 @@ class TvHub:
         self.requests = {}
         self.mistakes = []
         self.tasks = set()
+        # Text over the presentation, for each screen.
+        self.overlays = {}
 
     # Pairing
 
@@ -114,6 +170,7 @@ class TvHub:
         self.lib.unpair(screen)
         self.requests = {i: r for i, r in self.requests.items() if r.screen != screen}
         self.engine.devices.pop(screen, None)
+        self.overlays.pop(screen, None)
         link = self.links.pop(screen, None)
         if link:
             with contextlib.suppress(ValueError, TimeoutError):
@@ -158,6 +215,7 @@ class TvHub:
             row.update(
                 state=link.state if shown else "idle",
                 content=link.content if shown else "",
+                app=dict(version=link.version, old=older(link.version), **link.health),
             )
         return row
 
@@ -263,11 +321,108 @@ class TvHub:
             next=None if upcoming is None else self.element(screen, session, upcoming),
             transition=session.playlist.get("transition", TRANSITION),
         )
+        with contextlib.suppress(ValueError, TimeoutError):
+            await self.share(screen, link, session)
+
+    async def share(self, screen, link, session):
+        """The television repeats this playlist when it cannot reach the server."""
+        if not link.version or not session.playlist["id"]:
+            return
+        message = dict(
+            type="playlist",
+            items=[
+                dict(
+                    image=self.element(screen, session, pos),
+                    seconds=round(session.lengths[pos], 2),
+                )
+                for pos in range(len(session.order))
+            ]
+            if session.repeat
+            else [],
+            transition=session.playlist.get("transition", TRANSITION),
+        )
+        if message != link.playlist:
+            await link.send(**message)
+            link.playlist = message
 
     async def stop(self, screen):
         link = self.link(screen)
         await link.send(type="stop")
         link.state, link.content = "idle", ""
+        link.playlist = None
+
+    # Orders that do not change the presentation
+
+    def chosen(self, targets):
+        targets = list(dict.fromkeys(targets))
+        if not targets or any(
+            e not in self.lib.config["screens"] or e not in self.lib.televisions
+            for e in targets
+        ):
+            raise ValueError("Select a paired Google TV.")
+        return targets
+
+    def capable(self, targets):
+        """Screens that do not have an earlier app. One that is off may be updated."""
+        targets = self.chosen(targets)
+        if any(e in self.links and not self.links[e].version for e in targets):
+            raise ValueError(OLD)
+        return targets
+
+    async def identify(self, targets):
+        links = [self.links[e] for e in self.chosen(targets) if e in self.links]
+        if not links:
+            raise ValueError("The TV is offline.")
+        ready = [link for link in links if link.version]
+        if not ready:
+            raise ValueError(OLD)
+        # One that leaves meanwhile must not hide the others.
+        await asyncio.gather(
+            *(link.send(type="identify", seconds=10) for link in ready),
+            return_exceptions=True,
+        )
+
+    def display(self, targets, **options):
+        """Save how the televisions show everything."""
+        screens = self.lib.config["screens"].copy()
+        for e in self.chosen(targets):
+            screens[e] = {**screens[e], **options}
+        self.lib.save(screens=screens)
+
+    def write(self, targets, d):
+        """Show a text over the presentation, until its time ends."""
+        kind, text = d.get("style", "message"), d.get("text") or ""
+        place, duration = d.get("position", "bottom"), d.get("duration")
+        if kind not in OVERLAYS or place not in ("top", "bottom"):
+            raise ValueError("Choose a style and a position from the list.")
+        if not isinstance(text, str) or len(text) > 500:
+            raise ValueError("Use a text of up to 500 characters.")
+        text = text.strip()
+        if not text and kind != "clock":
+            raise ValueError("Write the text to show.")
+        if duration is not None and (
+            type(duration) is not int or not 5 <= duration <= 86400
+        ):
+            raise ValueError("Choose a duration from 5 to 86400 seconds.")
+        if kind == "clock" and not self.engine.zone:
+            raise ValueError("The time zone of Home Assistant could not be verified.")
+        overlay = dict(style=kind, text=text, position=place)
+        if kind == "clock":
+            overlay["zone"] = self.engine.zone.key
+        until = None if duration is None else self.monotonic() + duration
+        for e in self.capable(targets):
+            self.overlays[e] = (overlay, until)
+
+    def erase(self, targets):
+        for e in self.chosen(targets):
+            self.overlays.pop(e, None)
+
+    def overlay(self, screen):
+        overlay, until = self.overlays.get(screen, (None, None))
+        if until is not None and self.monotonic() >= until:
+            del self.overlays[screen]
+            return None
+        return overlay
 
     # Connections
 
@@ -298,6 +453,9 @@ class TvHub:
             held=screen in cfg["holds"],
             temporary=screen in self.engine.temporary,
             countdown=bool(session and session.playlist.get("live")),
+            rotation=row.get("rotation", 0),
+            volume=row.get("volume", 100),
+            overlay=self.overlay(screen),
         )
 
     async def push(self, screen, link):
@@ -351,11 +509,7 @@ class TvHub:
             choosing = action == "play" and data.get("playlist")
             permission = "choose" if choosing else "control"
             if not self.lib.config["screens"][screen].get(permission, True):
-                await link.send(
-                    type="error",
-                    code="disabled",
-                    message="This action is turned off for this TV.",
-                )
+                await link.refuse("disabled", "This action is turned off for this TV.")
                 return
             if not isinstance(action, str) or action not in COMMANDS:
                 raise ValueError("Invalid action.")
@@ -367,10 +521,9 @@ class TvHub:
                 await self.engine.control(order)
             await self.push(screen, link)
         except (KeyError, TypeError, ValueError) as exc:
-            await link.send(
-                type="error",
-                code="rejected",
-                message=str(exc) if type(exc) is ValueError else "Invalid request.",
+            await link.refuse(
+                "rejected",
+                str(exc) if type(exc) is ValueError else "Invalid request.",
             )
 
     def authenticate(self, data, nonce):
@@ -406,13 +559,13 @@ class TvHub:
                 if not failure:
                     link.report(data)
                     link.describe(data.get("video"))
+                    link.introduce(data)
             except (TimeoutError, TypeError, KeyError, AttributeError, ValueError):
                 failure = "auth"
             if failure:
-                await link.send(
-                    type="error",
-                    code=failure,
-                    message="Update HassCast to connect this TV."
+                await link.refuse(
+                    failure,
+                    "Update HassCast to connect this TV."
                     if failure == "version"
                     else "Pair this TV again.",
                 )
@@ -450,6 +603,8 @@ class TvHub:
                     await self.reported(screen, link)
                 elif data["type"] == "command":
                     await self.command(screen, link, data)
+                elif data["type"] == "health":
+                    link.measure(data)
         except (TypeError, KeyError, AttributeError):
             pass  # A malformed message ends the connection.
         finally:

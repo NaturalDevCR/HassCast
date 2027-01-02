@@ -1,6 +1,7 @@
 package com.symphonycr.hasscast.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.Animatable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -42,9 +44,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.SingletonImageLoader
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Precision
@@ -69,6 +74,8 @@ fun Slides(
     base: String,
     session: String,
     paused: Boolean,
+    rotation: Int,
+    volume: Int,
     onDrawn: (String, Boolean) -> Unit,
     onTrouble: (String, Boolean) -> Unit,
 ) {
@@ -83,6 +90,12 @@ fun Slides(
     val complain by rememberUpdatedState(onTrouble)
     var reel by remember { mutableStateOf<Reel?>(null) }
     var rolling by remember { mutableStateOf(false) }
+    // The same picture with all its detail, for panels that are larger than the interface.
+    var fine by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
+    // The content whose detail is on screen. The one of an earlier slide does not count.
+    var detailed by remember { mutableStateOf<String?>(null) }
+    val sharp = fine != null && detailed == slide.content
+    val panel = remember { panel(context) }
 
     DisposableEffect(Unit) {
         onDispose { reel?.release() }
@@ -91,10 +104,19 @@ fun Slides(
         reel?.paused = paused
         onStopOrDispose { reel?.paused = true }
     }
+    LaunchedEffect(volume, reel) { reel?.volume = volume / 100f }
 
-    fun request(picture: Picture) = request(context, picture, address.first, address.second)
-        .size(window.width.coerceAtLeast(1), window.height.coerceAtLeast(1))
-        .build()
+    fun request(picture: Picture, width: Int = window.width, height: Int = window.height) =
+        request(context, picture, address.first, address.second)
+            .run { if (rotation == 0) size(width, height) else size(height, width) }
+
+    /** Null when the interface already shows every detail. */
+    suspend fun detail(picture: Picture, shown: ImageBitmap): Bitmap? {
+        if (panel == null || "/uhd?" !in picture.path || panel.width <= window.width) return null
+        val request = request(picture, panel.width, panel.height).memoryCachePolicy(CachePolicy.DISABLED).build()
+        val bitmap = (loader.execute(request) as? SuccessResult)?.image?.toBitmap()
+        return bitmap?.takeIf { it.width > shown.width }
+    }
 
     LaunchedEffect(slide.content) {
         val video = slide.image.video
@@ -103,7 +125,7 @@ fun Slides(
         for (attempt in 0..2) {
             if (bitmap != null) break
             if (attempt > 0) delay(1000)
-            val result = loader.execute(request(slide.image))
+            val result = loader.execute(request(slide.image).build())
             bitmap = (result as? SuccessResult)?.image?.toBitmap()?.asImageBitmap()
         }
         if (video != null && bitmap == null) bitmap = ImageBitmap(1, 1)
@@ -119,11 +141,13 @@ fun Slides(
         above = bitmap
         rolling = false
         report(slide.content, true)
-        slide.next?.takeIf { it.path.isNotEmpty() }?.let { loader.enqueue(request(it)) }
+        slide.next?.takeIf { it.path.isNotEmpty() }?.let { loader.enqueue(request(it).build()) }
         fade.animateTo(1f, tween(if (slide.transition.type == "cut") 0 else slide.transition.duration))
         below = null
+        fine = null
         reel?.clear()
         val coming = slide.next?.video
+        if (video == null) launch { fine = detail(slide.image, bitmap)?.let { slide.content to it } }
         if (video == null && coming == null) return@LaunchedEffect
         val current = reel ?: Reel(
             context,
@@ -140,13 +164,19 @@ fun Slides(
         }
         current.play(video) { complain(slide.content, it) }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        fine?.let { (content, bitmap) ->
+            if (panel != null) Detail(bitmap, panel, rotation) { detailed = content }
+        }
+    }
+    Box(Modifier.fillMaxSize().turned(rotation).then(if (fine == null) Modifier.background(Color.Black) else Modifier), Alignment.Center) {
         val type = slide.transition.type
-        reel?.Surface()
+        // A turned video belongs to the interface, so the next one would cover the detailed picture.
+        reel?.Surface(rotation != 0, if (sharp && rotation != 0) Modifier.alpha(0f) else Modifier)
         below?.let { old ->
             Layer(old, Modifier.graphicsLayer { if (type == "slide") translationX = -fade.value * size.width })
         }
-        if (!rolling || reel?.visible != true) above?.let { Layer(it, Modifier.enter(type) { fade.value }) }
+        if (!sharp && (!rolling || reel?.visible != true)) above?.let { Layer(it, Modifier.enter(type) { fade.value }) }
     }
 }
 
@@ -172,7 +202,7 @@ private fun Modifier.enter(type: String, progress: () -> Float) = when (type) {
 }
 
 /** The revision is part of the path, so a cached picture is always the right one. */
-private fun request(context: Context, picture: Picture, base: String, session: String): ImageRequest.Builder {
+internal fun request(context: Context, picture: Picture, base: String, session: String): ImageRequest.Builder {
     val local = picture.path.startsWith("file:")
     val builder = ImageRequest.Builder(context)
         .data(if (local) picture.path else base + picture.path)
@@ -192,6 +222,7 @@ fun Countdown(
     base: String,
     clock: Long?,
     frozen: Boolean,
+    rotation: Int,
     onDrawn: (String, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -269,7 +300,11 @@ fun Countdown(
         player.playWhenReady = !frozen
         onStopOrDispose { player.playWhenReady = false }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-        PlayerSurface(player, Modifier.aspectRatio(16f / 9f))
+    Box(Modifier.fillMaxSize().turned(rotation).background(Color.Black), Alignment.Center) {
+        PlayerSurface(
+            player,
+            Modifier.aspectRatio(16f / 9f),
+            if (rotation == 0) SURFACE_TYPE_SURFACE_VIEW else SURFACE_TYPE_TEXTURE_VIEW,
+        )
     }
 }

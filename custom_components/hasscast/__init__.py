@@ -32,6 +32,9 @@ COMMANDS = {
     "countdown": "countdown",
     "end_countdown": "return",
     "sync_group": "sync",
+    "identify": "identify",
+    "show_text": "text",
+    "clear_text": "clear_text",
 }
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -47,6 +50,14 @@ async def async_setup(hass, config):
         elif call.service == "show_image":
             options["image"] = coordinator.resolve("images", call.data["image"])
             options["duration"] = call.data["duration"]
+        elif call.service == "show_text":
+            options.update(
+                {
+                    k: call.data[k]
+                    for k in ("text", "style", "position", "duration")
+                    if k in call.data
+                }
+            )
         # One request for all HA targets, including devices and areas.
         targets = [
             entity.screen for entity in sorted(entities, key=lambda x: x.entity_id)
@@ -61,6 +72,17 @@ async def async_setup(hass, config):
             schema = {
                 vol.Required("image"): cv.string,
                 vol.Optional("duration", default=60): vol.All(
+                    vol.Coerce(int), vol.Range(min=5, max=86400)
+                ),
+            }
+        if name == "show_text":
+            schema = {
+                vol.Optional("text", default=""): cv.string,
+                vol.Optional("style", default="message"): vol.In(
+                    ("message", "ticker", "clock")
+                ),
+                vol.Optional("position", default="bottom"): vol.In(("top", "bottom")),
+                vol.Optional("duration"): vol.All(
                     vol.Coerce(int), vol.Range(min=5, max=86400)
                 ),
             }

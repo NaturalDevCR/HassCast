@@ -40,7 +40,7 @@ class House:
         return got["screen"], got["secret"]
 
     async def connect(
-        self, screen, secret, state="idle", content="", api=1, video=None
+        self, screen, secret, state="idle", content="", api=1, video=None, **more
     ):
         ws = await self.lan.ws_connect("/tv/ws")
         nonce = (await ws.receive_json())["nonce"]
@@ -56,6 +56,7 @@ class House:
                 state=state,
                 content=content,
                 video=video,
+                **more,
             )
         )
         return ws
@@ -593,3 +594,138 @@ async def test_a_long_absence_is_recorded_once(house):
         await e.tick(screen)
     assert e.failures[screen] == 21 and "60 s" in e.errors[screen]
     assert len(e.lib.history.query(screen, "error")["events"]) == 1
+
+
+async def test_old_apps_do_not_receive_what_they_cannot_show(house):
+    e, hub = house.engine, house.hub
+    screen, secret = await house.pair()
+    assert (await house.command(action="identify", id=screen)).status == 400
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    pid = next(iter(e.lib.config["lists"]))
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    await expect(ws, "show")
+    assert hub.links[screen].playlist is None
+    await e.refresh(screen)
+    assert e.snapshot()["devices"][screen]["app"] == {"version": None, "old": True}
+    res = await house.command(action="identify", id=screen)
+    assert "Update the HassCast app" in (await res.json())["error"]
+    with pytest.raises(ValueError, match="Update the HassCast app"):
+        hub.write([screen], {"text": "Hello"})
+
+
+async def test_identify_rotation_and_volume(house):
+    lib = house.engine.lib
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret, version="1.2.0")
+    first = await expect(ws, "status")
+    assert (first["rotation"], first["volume"], first["overlay"]) == (0, 100, None)
+    assert (await house.command(action="identify")).status == 200
+    assert (await expect(ws, "identify"))["seconds"] == 10
+    order = dict(action="tv_display", id=screen)
+    for bad in (
+        dict(rotation=45, volume=50),
+        dict(rotation=90, volume=101),
+        dict(rotation=True, volume=50),
+        dict(rotation=90, volume="50"),
+    ):
+        assert (await house.command(**order, **bad)).status == 400
+    res = await house.command(**{**order, "id": "tv:absent"}, rotation=90, volume=50)
+    assert res.status == 400
+    assert (await house.command(**order, rotation=270, volume=35)).status == 200
+    status = await expect(ws, "status")
+    assert (status["rotation"], status["volume"]) == (270, 35)
+    # Editing the screen or changing the television keeps both.
+    row = {"name": "Entrada", "playlist": "", "quality": "hd", "group": ""}
+    await house.command(action="assign", screens={screen: row})
+    ask = await (await house.lan.post("/tv/pair", json={"model": "TV"})).json()
+    await house.command(
+        action="pair_tv", code=ask["code"], name="Entrada", replace=screen
+    )
+    new = next(s for s in lib.config["screens"].values() if s["name"] == "Entrada")
+    assert (new["rotation"], new["volume"]) == (270, 35)
+
+
+async def test_text_over_the_presentation(house):
+    e, hub = house.engine, house.hub
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret, version="1.2.0")
+    await expect(ws, "status")
+    for bad in (
+        {"text": " "},
+        {"text": "x" * 501},
+        {"text": 5},
+        {"text": "x", "style": "other"},
+        {"text": "x", "position": "left"},
+        {"text": "x", "duration": 2},
+    ):
+        with pytest.raises(ValueError):
+            hub.write([screen], bad)
+    hub.write([screen], {"text": " Hello ", "duration": 30})
+    shown = (await expect(ws, "status"))["overlay"]
+    assert shown == {"style": "message", "text": "Hello", "position": "bottom"}
+    # A television that connects again receives it again.
+    ws = await house.connect(screen, secret, version="1.2.0")
+    assert (await expect(ws, "status"))["overlay"] == shown
+    house.now[0] += 31
+    assert (await expect(ws, "status"))["overlay"] is None
+    hub.write([screen], {"style": "clock", "position": "top"})
+    shown = (await expect(ws, "status"))["overlay"]
+    assert shown["zone"] == e.zone.key == "America/Costa_Rica"
+    hub.erase([screen])
+    assert (await expect(ws, "status"))["overlay"] is None
+
+
+async def test_television_receives_the_playlist_to_repeat_it_alone(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret, version="1.2.0")
+    session = (await expect(ws, "welcome"))["session"]
+    pid, old = next(iter(e.lib.config["lists"].items()))
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    show = await expect(ws, "show")
+    saved = await expect(ws, "playlist")
+    assert saved["items"][0]["image"] == show["image"]
+    assert [x["seconds"] for x in saved["items"]] == e.sessions[screen].lengths
+    for row in saved["items"]:
+        r = await house.lan.get(
+            row["image"]["path"], headers={"X-HassCast-Session": session}
+        )
+        assert r.status == 200
+    # It travels once, not with every picture.
+    sent = house.hub.links[screen].playlist
+    await ws.send_json(
+        {"type": "state", "state": "playing", "content": show["content"]}
+    )
+    await until(lambda: e.snapshot()["status"][screen]["confirmed"])
+    house.now[0] += 12
+    await e.tick(screen)
+    await expect(ws, "show")
+    assert house.hub.links[screen].playlist is sent
+    # Temporary content is not worth repeating.
+    image = old["items"][0]["id"]
+    await e.control(dict(command="image", targets=[screen], image=image, duration=60))
+    await expect(ws, "show")
+    assert house.hub.links[screen].playlist is sent
+    # Neither is a playlist that plays once.
+    await house.command(**{**old, "action": "playlist", "repeat": False})
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    assert (await expect(ws, "playlist"))["items"] == []
+
+
+async def test_health_and_errors_in_the_language_of_the_television(house):
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret, version="1.3.0", language="es-419")
+    await expect(ws, "welcome")
+    await ws.send_json({"type": "health", "free": 5, "total": 9, "heat": None})
+    await until(lambda: house.hub.links[screen].health)
+    await e.refresh(screen)
+    assert e.snapshot()["devices"][screen]["app"] == dict(
+        version="1.3.0", old=False, free=5, total=9, heat=None
+    )
+    await ws.send_json({"type": "command", "command": "play", "playlist": "nope"})
+    error = await expect(ws, "error")
+    assert error["message"] == "Selecciona una playlist." and error["language"]
+    await ws.send_json({"type": "health", "free": "much"})
+    await closed(ws)

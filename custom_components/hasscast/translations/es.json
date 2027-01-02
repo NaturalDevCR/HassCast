@@ -89,6 +89,36 @@
           "description": "Nombre o ID de la playlist que recibe el contenido cuando esté listo."
         }
       }
+    },
+    "identify": {
+      "name": "Identificar pantallas",
+      "description": "Muestra el nombre de cada pantalla en su televisor durante 10 segundos."
+    },
+    "show_text": {
+      "name": "Mostrar texto",
+      "description": "Muestra un mensaje, una línea en movimiento o un reloj sobre la presentación, sin interrumpirla.",
+      "fields": {
+        "text": {
+          "name": "Texto",
+          "description": "Hasta 500 caracteres. Opcional con el reloj."
+        },
+        "style": {
+          "name": "Estilo",
+          "description": "Cómo aparece el texto."
+        },
+        "position": {
+          "name": "Posición",
+          "description": "Borde de la pantalla."
+        },
+        "duration": {
+          "name": "Duración",
+          "description": "Segundos en pantalla. Sin este valor, el texto queda hasta que lo quites."
+        }
+      }
+    },
+    "clear_text": {
+      "name": "Quitar texto",
+      "description": "Quita el texto que cubre la presentación."
     }
   },
   "config": {
@@ -143,6 +173,21 @@
     "switch": {
       "schedule": {
         "name": "Programación"
+      }
+    }
+  },
+  "selector": {
+    "text_style": {
+      "options": {
+        "message": "Mensaje",
+        "ticker": "Línea en movimiento",
+        "clock": "Reloj"
+      }
+    },
+    "text_position": {
+      "options": {
+        "top": "Arriba",
+        "bottom": "Abajo"
       }
     }
   }

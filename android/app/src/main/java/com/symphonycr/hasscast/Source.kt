@@ -44,7 +44,9 @@ class LiveSource(
     private val credential: Credential,
     /** Home Assistant may have a new address. Ask after repeated failures. */
     private val find: suspend () -> List<String> = { emptyList() },
-    private val decoders: Map<String, Int> = emptyMap(),
+    /** Read on each connection. The HDMI input or the HDR setting may have changed. */
+    private val decoders: () -> Map<String, Int> = { emptyMap() },
+    private val language: () -> String = { "en" },
     private val unit: Duration = 1.seconds,
 ) : Source {
     @Volatile
@@ -108,7 +110,16 @@ class LiveSource(
                     val proof = proof(credential.secret, message.nonce, credential.screen)
                     webSocket.send(
                         encode(
-                            ClientMessage.Auth(API, credential.screen, proof, state.state, state.content, decoders),
+                            ClientMessage.Auth(
+                                API,
+                                credential.screen,
+                                proof,
+                                state.state,
+                                state.content,
+                                decoders(),
+                                BuildConfig.VERSION_NAME,
+                                language(),
+                            ),
                         ),
                     )
                 }

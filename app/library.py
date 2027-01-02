@@ -87,6 +87,9 @@ def render(data):
             img.info.clear()
             out = []
             for size in [(3840, 2160), (1920, 1080), (560, 315)]:
+                if img.height > img.width and size[0] > 560:
+                    # Screens that hang upright need the long side.
+                    size = size[::-1]
                 img.thumbnail(size, Image.Resampling.LANCZOS)
                 buf = io.BytesIO()
                 img.save(buf, "JPEG", quality=90, optimize=True)

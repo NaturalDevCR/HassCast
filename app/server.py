@@ -17,7 +17,7 @@ from library import Library, label, render
 from media import Studio
 from playback import Engine
 from schedule import validate
-from tv import TvHub
+from tv import TvHub, percent, turn
 
 STATIC = Path(__file__).parent / "static"
 MAX = 20 * 1024 * 1024
@@ -365,6 +365,8 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     "group": row.get("group", ""),
                     "control": row.get("control", True),
                     "choose": row.get("choose", True),
+                    "rotation": row.get("rotation", 0),
+                    "volume": row.get("volume", 100),
                 }
                 if old:
                     # The television inherits everything that the other one had.
@@ -405,6 +407,12 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     raise ValueError("Select a paired Google TV.")
                 screens[i] = {**screens[i], **access}
                 lib.save(screens=screens)
+            elif action == "tv_display":
+                tv.display(
+                    [i], rotation=turn(d["rotation"]), volume=percent(d["volume"])
+                )
+            elif action == "identify":
+                await tv.identify([i] if i else filter(television, screens))
             elif action == "remove":
                 if (
                     cfg["countdown_schedule"]

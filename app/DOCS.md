@@ -22,13 +22,13 @@ Videos use the storage of Home Assistant. HassCast always leaves 2 GB free, and 
 
 ## Google TV
 
-The HassCast app for Google TV needs Android TV 8 or later. Videos need version 1.1.0 of the app.
+The HassCast app for Google TV needs Android TV 8 or later. Videos need version 1.1.0 of the app. Rotation, volume, names, texts and playback without the server need 1.2.0.
 
 1. Open HassCast on the TV. It looks for Home Assistant on the local network and shows a 6-digit code that lasts 5 minutes. If it finds nothing, enter the IP address of Home Assistant and port 8786.
 2. In the panel, open **Screens → Add Google TV**, enter the code and a name. Pairing does not start playback.
 3. Assign a playlist or add the screen to a schedule.
 
-The presentation is visible while the app is open. Without a connection, the TV keeps the last item and returns to the current point when it reconnects.
+The presentation is visible while the app is open. Without a connection, the TV keeps the last item and returns to the current point when it reconnects. After a minute, or when it starts before the server, it repeats the last playlist with the files that it has saved. This does not include playlists that play once, temporary content, streams or a presentation that was paused or stopped. It does not follow the schedule until the server answers.
 
 On the remote, OK pauses or resumes, left and right change the item, and up or down opens the controls. They only affect that TV. The lock of each row in **Screens** opens **Remote permissions**, with two separate options:
 
@@ -48,6 +48,14 @@ data:
 ```
 
 The local connection is not encrypted. Use a network you trust and do not expose port 8786 to the Internet. Read the [privacy policy](https://github.com/NaturalDevCR/HassCast/blob/main/docs/privacidad.md). Removing the screen in the panel cancels the credential of the TV.
+
+### Rotation, volume and name
+
+**Rotation and volume**, on the row of each screen, turns everything that the app shows, for TVs that hang upright. If the picture is upside down, choose the other direction. The directions of the remote follow the picture. The volume goes from 0 to 100 and applies to videos that have sound in their playlist, below the volume of the TV.
+
+The eye button at the top of **Screens** shows the name of each connected TV in large letters for 10 seconds.
+
+With the integration, Home Assistant can also put [text over the presentation](https://github.com/NaturalDevCR/HassCast/blob/main/docs/integration.md#text-over-the-presentation).
 
 ### Replace a TV
 
@@ -87,6 +95,8 @@ There is a single start for the next New Year. It is saved on the server and wor
 If the app restarts after the start time, it recovers the show before midnight. After midnight, it skips a pending start. Use **End countdown** to return earlier to the previous presentation or the current schedule. It does not start again on those screens. Check the result in **Monitoring**.
 
 ## Monitoring
+
+Each card shows the version of the TV app, the free space and the heat that Android reports, updated every 5 minutes. Android does not share the temperature in degrees. Some models always report a normal one. The card warns you when the app is old or the TV is too hot.
 
 During a countdown, each screen shows the resolution and frame rate of the video. The **server buffer** is how many seconds are ready to publish. If it runs out and the encoder stays behind, check the load of the server. If it is stable but several seconds pass between requests, check the network and the TV. A TV may download several segments together. These numbers do not measure the frames on the physical panel.
 

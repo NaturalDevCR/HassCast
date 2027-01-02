@@ -7,6 +7,7 @@ from library import Library
 from playback import Engine
 from test_hasscast import A, B, FakePlayer, prepare
 from test_schedule import at, rule
+from tv import TvHub
 
 KEY = "private-test-key"
 HEADERS = {"Authorization": "Bearer " + KEY}
@@ -163,3 +164,29 @@ async def test_pictures_for_home_assistant(linked):
     assert await r.read() == engine.lib.file(row["items"][0]["id"], "thumb")
     for bad in ("/picture/unknown/thumb", f"/picture/{image}/uhd"):
         assert (await client.get(bad, headers=HEADERS)).status == 404
+
+
+async def test_volume_identify_and_text(tmp_path, aiohttp_client):
+    engine = Engine(Library(tmp_path / "hub.db"), None)
+    hub = TvHub(engine.lib, FakePlayer())
+    hub.attach(engine, asyncio.Lock())
+    engine.player = hub
+    engine.lib.pair(A, "secret", "TV")
+    engine.lib.save(screens={A: dict(name="Reception", playlist="", quality="hd")})
+    client = await aiohttp_client(integration(engine, asyncio.Lock(), KEY))
+
+    async def post(command, targets=(A,), **data):
+        data = dict(command=command, targets=list(targets), **data)
+        return await client.post("/control", headers=HEADERS, json=data)
+
+    state = await (await post("volume", level=30)).json()
+    assert state["screens"][A]["volume"] == 30 and state["display"]
+    assert (await post("volume", level=300)).status == 400
+    assert (await post("volume", ["tv:absent"], level=30)).status == 400
+    assert (await post("text", text="Hello", style="ticker")).status == 200
+    assert hub.overlay(A)["text"] == "Hello"
+    assert (await post("text", text="")).status == 400
+    assert (await post("clear_text")).status == 200
+    assert hub.overlay(A) is None
+    assert (await post("identify")).status == 400
+    engine.lib.db.close()

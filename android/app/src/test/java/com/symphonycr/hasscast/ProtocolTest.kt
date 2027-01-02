@@ -42,7 +42,8 @@ class ProtocolTest {
         val sample = samples.getValue("client").jsonObject
         val show = "http://192.168.1.2:8786/show/x.jpg"
         val messages = mapOf(
-            "auth" to ClientMessage.Auth(1, "tv:x", "hex", "idle", "", mapOf("h264" to 2160, "hevc10" to 2160)),
+            "auth" to ClientMessage.Auth(1, "tv:x", "hex", "idle", "", mapOf("h264" to 2160, "hevc10" to 2160), "1.2.0", "es"),
+            "health" to ClientMessage.Health(6_000_000_000, 16_000_000_000, 0),
             "state" to ClientMessage.State("playing", show, problem = true),
             "command" to ClientMessage.Command("play", "p"),
         )

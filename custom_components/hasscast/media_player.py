@@ -14,7 +14,7 @@ OPTIONS = ("loop", "duration", "sound", "transition", "title")
 
 class Player(HassCastEntity, MediaPlayerEntity):
     _attr_name = None
-    _attr_supported_features = (
+    _features = (
         Feature.PLAY
         | Feature.PAUSE
         | Feature.STOP
@@ -26,6 +26,21 @@ class Player(HassCastEntity, MediaPlayerEntity):
 
     def __init__(self, coordinator, screen):
         super().__init__(coordinator, screen, "player", "mdi:television-play")
+
+    @property
+    def supported_features(self):
+        # Earlier versions of the app have no volume.
+        volume = Feature.VOLUME_SET if self.data.get("display") else Feature(0)
+        return self._features | volume
+
+    @property
+    def volume_level(self):
+        if not self.data.get("display"):
+            return None
+        return self.data["screens"].get(self.screen, {}).get("volume", 100) / 100
+
+    async def async_set_volume_level(self, volume):
+        await self.send("volume", level=round(volume * 100))
 
     @property
     def state(self):

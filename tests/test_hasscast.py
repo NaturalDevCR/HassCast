@@ -57,6 +57,13 @@ def test_image(fmt):
             assert image.height <= limit
 
 
+def test_upright_images_keep_their_long_side():
+    buf = io.BytesIO()
+    Image.new("RGB", (2400, 4000), "red").save(buf, "JPEG")
+    sizes = [Image.open(io.BytesIO(raw)).size for raw in render(buf.getvalue())]
+    assert sizes == [(2160, 3600), (1080, 1800), (189, 315)]
+
+
 def test_invalid():
     with pytest.raises(ValueError):
         render(b"invalid")

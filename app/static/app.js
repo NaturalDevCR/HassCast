@@ -349,7 +349,8 @@ function screens() {
       t("Manage your TVs and their playlists."),
       ib("discover", "refresh-cw", t("Refresh devices")) +
         (active().length
-          ? btn("assign", "pencil", t("Configure several"), "", "secondary")
+          ? ib("identify", "eye", t("Show the name on each TV")) +
+            btn("assign", "pencil", t("Configure several"), "", "secondary")
           : "") +
         btn("pair_tv", "tv", t("Add Google TV"), "", "primary"),
     ) +
@@ -365,7 +366,7 @@ function screens() {
           .map(([e, s]) =>
             !isTv(e)
               ? `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small></div></div><div class="tools">${retired(e)}</div></article>`
-              : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || t("No group"))}</span><b>${esc(data.lists[s.playlist]?.name || t("No playlist"))}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", t("Remote permissions"), e) + ib("assign", "pencil", t("Edit"), e) + ib("pair_tv", "refresh-cw", t("Replace the TV"), e) + ib("remove", "trash-2", t("Remove"), e)}</div></article>`,
+              : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || t("No group"))}</span><b>${esc(data.lists[s.playlist]?.name || t("No playlist"))}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", t("Remote permissions"), e) + ib("tv_display", "monitor-play", t("Rotation and volume"), e) + ib("assign", "pencil", t("Edit"), e) + ib("pair_tv", "refresh-cw", t("Replace the TV"), e) + ib("remove", "trash-2", t("Remove"), e)}</div></article>`,
           )
           .join("")
       : empty(
@@ -759,6 +760,17 @@ function videoStatus(v) {
  <small>${v.late ? t("Encoder behind by ") + v.late + " s" : t("Server buffer · ") + v.reserve + " s"}</small>
  <small>${v.last_request === null ? t("Waiting for the first video request") : t("Last request, seconds ago: ") + v.last_request + t(" · Longest gap ") + v.max_gap + " s"}</small></div>`;
 }
+const heats = [t("Normal temperature"), t("Slightly warm"), t("Warm")];
+function appStatus(e) {
+  const a = data.devices[e]?.app;
+  if (!a) return "";
+  const facts = [
+    a.version && t("App {}", esc(a.version)),
+    a.total && t("{} free of {}", bytes(a.free), bytes(a.total)),
+    a.heat != null && (heats[a.heat] || t("Too hot")),
+  ].filter(Boolean);
+  return `${facts.length ? `<small>${facts.join(" · ")}</small>` : ""}${a.old ? `<p class="warn">${t("Update the HassCast app on this TV to use everything in this version.")}</p>` : ""}${a.heat > 2 ? `<p class="warn">${t("The TV is too hot and may slow down. Check its ventilation.")}</p>` : ""}`;
+}
 function diagnostic([e, s]) {
   const r = data.status[e],
     err = r.last_error,
@@ -777,6 +789,7 @@ function diagnostic([e, s]) {
  <small>${r.mode === "stopped" ? t("Stopped") : r.confirmed ? t("The TV confirmed the content") : r.fetched ? t("Download requested") : t("Waiting for confirmation")} · ${r.retries} ${t("retries")}</small>
  ${videoStatus(r.video)}
  <small>${t("Checked")} · ${esc(stamp(r.checked))}</small>
+ ${appStatus(e)}
  ${r.error ? `<p class="warn">${esc(say(r.error))}</p>` : err ? `<p>${t("Last error")} · ${esc(stamp(err.at))}<small>${esc(say(err.detail))}</small></p>` : ""}
  ${btn("inspect", "list-filter", t("View history"), e, "ghost")}</article>`;
 }
@@ -1199,6 +1212,30 @@ function accessForm(id) {
         choose: !!d.choose,
       }),
   );
+}
+function displayForm(id) {
+  const s = data.screens[id];
+  const f = form(
+    t("Rotation and volume"),
+    `<label>${t("Rotation of “{}”", esc(s.name))}<select name="rotation">${[
+      [0, t("Horizontal")],
+      [90, t("Vertical, content turned 90° clockwise")],
+      [270, t("Vertical, content turned 90° counterclockwise")],
+    ]
+      .map(([n, name]) => opt(String(n), name, String(s.rotation || 0)))
+      .join("")}</select></label>
+ <label>${t("Volume of the videos")} <output>${s.volume ?? 100}</output><input name="volume" type="range" min="0" max="100" step="5" value="${s.volume ?? 100}"></label>
+ <small>${t("The volume applies to videos that have sound in their playlist. It does not change the volume of the TV.")}</small>
+ <small>${t("Needs version 1.2.0 of the app on the TV.")}</small>`,
+    (d) =>
+      cmd({
+        action: "tv_display",
+        id,
+        rotation: +d.rotation,
+        volume: +d.volume,
+      }),
+  );
+  f.oninput = () => (f.querySelector("output").value = f.volume.value);
 }
 const transitions = {
   cut: t("Cut"),
@@ -1677,6 +1714,11 @@ document.onclick = async (event) => {
     if (act === "assign") assign(id);
     if (act === "pair_tv") pairTv(id);
     if (act === "tv_access") accessForm(id);
+    if (act === "tv_display") displayForm(id);
+    if (act === "identify") {
+      await cmd({ action: "identify" });
+      toast(t("Each TV shows its name for 10 seconds"));
+    }
     if (act === "discover") {
       await cmd({ action: "discover" });
       toast(t("Devices refreshed"));
