@@ -252,3 +252,70 @@ def test_description_of_streams():
     assert info["codec"] == "hevc" and info["simple"] and info["audio"]
     wide = log.replace("SAR 1:1", "SAR 4:3")
     assert not parse(wide)["simple"]
+
+
+async def test_restart_keeps_an_upload_that_was_waiting(studio, samples, tmp_path):
+    data = (samples / "plain.mp4").read_bytes()
+    ticket = studio.start(dict(name="Lobby", size=len(data)))
+    await studio.piece(ticket["id"], 0, data)
+    i = await studio.finish(ticket["id"])
+    studio.start(dict(name="Unfinished", size=10))
+    lib = Library(tmp_path / "media.db")
+    again = Studio(lib)
+    assert len(list(again.parts.iterdir())) == 1
+    await settle(again)
+    card = lib.images[i]["video"]
+    assert card["ready"] and not card["error"]
+    assert not list(again.parts.iterdir())
+    lib.db.close()
+
+
+async def test_cancel_at_the_last_moment_leaves_no_files(studio, samples):
+    i = await add(studio, samples / "plain.mp4")
+    queue = asyncio.create_task(studio.run())
+    async with asyncio.timeout(20):
+        async with studio.mutex:
+            # Converted, and waiting for the mutex that the panel holds.
+            while not any(studio.folder.glob("*.mp4")) or studio.making == set():
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.5)
+            await studio.cancel(i)
+    assert not list(studio.folder.glob("*.mp4")) and not studio.making
+    queue.cancel()
+    await asyncio.gather(queue, return_exceptions=True)
+
+
+async def test_a_full_playlist_does_not_spoil_the_video(studio, samples):
+    photo = studio.lib.upload("x", "", [b"x"] * 3)
+    pid = studio.lib.playlist(dict(name="Full", duration=5, items=[dict(id=photo)]))
+    i = await add(studio, samples / "plain.mp4", join=pid)
+    row = studio.lib.config["lists"][pid]
+    studio.lib.save(lists={pid: {**row, "items": row["items"] * 500}})
+    await settle(studio)
+    card = studio.lib.images[i]["video"]
+    assert card["ready"] and not card["error"]
+
+
+async def test_a_dropped_upload_cannot_break_its_end(studio, samples, monkeypatch):
+    data = (samples / "plain.mp4").read_bytes()
+    ticket = studio.start(dict(name="Lobby", size=len(data)))
+    await studio.piece(ticket["id"], 0, data)
+    ingest = studio.ingest
+
+    async def late(*args, **options):
+        studio.drop(ticket["id"])
+        return await ingest(*args, **options)
+
+    monkeypatch.setattr(studio, "ingest", late)
+    assert await studio.finish(ticket["id"]) in studio.lib.images
+
+
+async def test_broken_links_do_not_hide_a_folder(studio, tmp_path):
+    root = tmp_path / "house"
+    root.mkdir()
+    (root / "gone.mp4").symlink_to(tmp_path / "nothing.mp4")
+    (root / "foto.jpg").write_bytes(picture())
+    studio.local = root
+    assert [r["name"] for r in studio.browse()["entries"]] == ["foto.jpg"]
+    with pytest.raises(ValueError, match="does not exist"):
+        studio.browse("foto.jpg")

@@ -521,3 +521,75 @@ async def test_running_engine_survives_a_television_restart(house):
     finally:
         loop.cancel()
         await asyncio.gather(loop, return_exceptions=True)
+
+
+async def test_a_broken_television_can_be_removed(house):
+    """Its stop can never be confirmed, and that must not keep it forever."""
+    e = house.engine
+    screen, secret = await house.pair()
+    ws = await house.connect(screen, secret)
+    await expect(ws, "welcome")
+    pid = next(iter(e.lib.config["lists"]))
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    await expect(ws, "show")
+    await ws.close()
+    await until(lambda: e.devices[screen]["state"] == "unavailable")
+    assert (await house.command(action="remove", id=screen)).status == 400
+    await e.control(dict(command="stop", targets=[screen]))
+    assert screen in e.retry
+    assert (await house.command(action="remove", id=screen)).status == 200
+    assert screen not in e.retry and screen not in e.lib.config["screens"]
+    assert screen not in e.lib.televisions and not e.urls(screen)
+
+
+async def test_a_new_television_replaces_another(house):
+    e, lib = house.engine, house.engine.lib
+    old, secret = await house.pair("Lobby")
+    ws = await house.connect(old, secret)
+    await expect(ws, "welcome")
+    pid = next(iter(lib.config["lists"]))
+    row = dict(playlist=pid, quality="uhd", group="Floor 1", control=False)
+    lib.save(
+        screens={**lib.config["screens"], old: {**lib.config["screens"][old], **row}},
+        rules={"r": dict(id="r", name="Day", playlist=pid, targets=[A, old])},
+        holds=[old],
+    )
+    await e.control(dict(command="play", targets=[old]))
+    await expect(ws, "show")
+    place = list(lib.config["screens"]).index(old)
+    ask = await (await house.lan.post("/tv/pair", json={"model": "TV"})).json()
+    command = dict(action="pair_tv", code=ask["code"], name="Lobby", replace=old)
+    assert (await house.command(**command)).status == 200
+    await expect(ws, "revoked")
+    screen = list(lib.config["screens"])[place]
+    new = lib.config["screens"][screen]
+    assert screen != old and {**new, **row} == new and new["replaces"] == old
+    assert lib.config["rules"]["r"]["targets"] == [A, screen]
+    assert lib.config["holds"] == [screen]
+    assert old not in lib.televisions and old not in e.devices
+    assert old not in e.sessions and screen not in e.sessions
+    assert lib.history.query(screen)["events"] and not lib.history.query(old)["events"]
+
+
+async def test_settings_keep_the_origin_of_a_screen(house):
+    """Home Assistant may look for it days after the move."""
+    lib = house.engine.lib
+    screen, _ = await house.pair()
+    row = {**lib.config["screens"][screen], "replaces": "media_player.old"}
+    lib.save(screens={**lib.config["screens"], screen: row})
+    edit = dict(name="Lobby", playlist="", group="", quality="uhd")
+    res = await house.command(action="assign", screens={screen: edit})
+    assert res.status == 200
+    assert lib.config["screens"][screen]["replaces"] == "media_player.old"
+
+
+async def test_a_long_absence_is_recorded_once(house):
+    e = house.engine
+    screen, _ = await house.pair()
+    pid = next(iter(e.lib.config["lists"]))
+    await e.control(dict(command="play", targets=[screen], playlist=pid))
+    for _ in range(20):
+        house.now[0] += 61
+        await e.tick(screen)
+    assert e.failures[screen] == 21 and "60 s" in e.errors[screen]
+    assert len(e.lib.history.query(screen, "error")["events"]) == 1

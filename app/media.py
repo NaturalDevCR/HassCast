@@ -233,8 +233,12 @@ class Studio:
         self.wake = asyncio.Event()
         self.current = None
         self.job = None
-        shutil.rmtree(self.parts, ignore_errors=True)
-        self.parts.mkdir(parents=True)
+        self.parts.mkdir(parents=True, exist_ok=True)
+        # Unfinished uploads start again. Finished ones still wait for their turn.
+        waiting = lib.sources()
+        for f in self.parts.iterdir():
+            if str(f) not in waiting:
+                f.unlink(missing_ok=True)
         self.sweep()
 
     # Space
@@ -308,6 +312,8 @@ class Studio:
         upload = self.uploads.get(i)
         if not upload or upload.path.stat().st_size != upload.size:
             raise ValueError("The upload is incomplete. Start again.")
+        # From now on, a late order to drop it cannot delete the file.
+        del self.uploads[i]
         try:
             return await self.ingest(
                 upload.path, upload.name, upload.category, upload.replace
@@ -315,8 +321,6 @@ class Studio:
         except BaseException:
             upload.path.unlink(missing_ok=True)
             raise
-        finally:
-            del self.uploads[i]
 
     # Files that Home Assistant already has
 
@@ -332,19 +336,27 @@ class Studio:
         if not root.is_dir():
             return dict(path="", parent=None, entries=[])
         target = self.find(path)
+        if not target.is_dir():
+            raise ValueError("That folder does not exist in Home Assistant.")
         rows = []
         for f in sorted(target.iterdir(), key=lambda f: f.name.lower()):
             kind = f.suffix.lower()
-            if f.name.startswith(".") or not (
-                f.is_dir() or kind in VIDEOS or kind in PICTURES
-            ):
+            if f.name.startswith("."):
+                continue
+            try:
+                folder = f.is_dir()
+                if not folder and kind not in VIDEOS and kind not in PICTURES:
+                    continue
+                size = None if folder else f.stat().st_size
+            except OSError:
+                # A broken link, or a network share that is offline.
                 continue
             rows.append(
                 dict(
                     name=f.name,
                     path=str(target.relative_to(root) / f.name),
-                    folder=f.is_dir(),
-                    size=None if f.is_dir() else f.stat().st_size,
+                    folder=folder,
+                    size=size,
                 )
             )
         rows.sort(key=lambda r: not r["folder"])
@@ -354,6 +366,7 @@ class Studio:
             if target == root
             else str(target.parent.relative_to(root)).removeprefix("."),
             entries=rows[:500],
+            more=max(0, len(rows) - 500),
         )
 
     async def import_local(self, path, category="", name="", join=""):
@@ -524,14 +537,21 @@ class Studio:
             async with self.mutex:
                 self.lib.fail_video(i, text)
         else:
-            async with self.mutex:
-                join = self.lib.finish_video(i, files, info)
+            try:
+                async with self.mutex:
+                    join = self.lib.finish_video(i, files, info)
+                    self.done(i)
+                    if join in self.lib.config["lists"]:
+                        try:
+                            self.lib.append(join, i)
+                            self.joined(join)
+                        except ValueError as exc:
+                            # The video is ready, only its playlist is full.
+                            logging.getLogger(__name__).warning("Playlist: %s", exc)
+            finally:
+                # Also without an owner, when it was cancelled at the last moment.
                 self.keep(info)
                 self.sweep()
-                self.done(i)
-                if join in self.lib.config["lists"]:
-                    self.lib.append(join, i)
-                    self.joined(join)
         self.discard(source)
 
     async def run(self):

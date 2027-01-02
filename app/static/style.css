@@ -630,6 +630,21 @@ footer {
   margin-top: 6px;
   flex-wrap: wrap;
 }
+#weekly .fields {
+  margin-top: 16px;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.filters:not(:has(*)) {
+  display: none;
+}
+#find {
+  margin-bottom: 8px;
+}
 .picker {
   display: flex;
   overflow: auto;

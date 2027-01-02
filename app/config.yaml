@@ -1,5 +1,5 @@
 name: HassCast
-version: "0.7.1"
+version: "0.8.0"
 slug: hasscast
 description: Local digital signage with images, videos and playlists on Google TV
 url: https://github.com/NaturalDevCR/HassCast
@@ -16,6 +16,8 @@ homeassistant_api: true
 hassio_api: true
 hassio_role: default
 discovery: [hasscast]
+# Supervisor restarts HassCast when it stops answering, if the user turns it on.
+watchdog: http://[HOST]:[PORT:8786]/tv/hello
 ports:
   8786/tcp: 8786
 ports_description:

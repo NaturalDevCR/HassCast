@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import secrets
+import signal
 import time
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 else "Invalid data."
             )
             return web.json_response({"error": msg}, status=400)
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
@@ -157,10 +158,15 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
         return socket
 
     async def image(request):
-        data = lib.file(request.match_info["id"], request.match_info["kind"])
+        i = request.match_info["id"]
+        data = lib.file(i, request.match_info["kind"])
         if not data:
             raise web.HTTPNotFound()
-        return web.Response(body=data, content_type="image/jpeg")
+        response = web.Response(body=data, content_type="image/jpeg")
+        if request.query.get("v") == lib.asset(i)["rev"]:
+            # A new picture has a new address, so the browser never asks twice.
+            response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+        return response
 
     async def upload(request):
         async with processing:
@@ -336,18 +342,20 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     ):
                         raise ValueError("Stop playback or use Change playlist.")
                     screens[i] = {
+                        "control": True,
+                        "choose": True,
+                        **screens[i],
                         "name": label(row["name"]),
                         "playlist": row["playlist"],
                         "quality": "uhd" if row.get("quality") == "uhd" else "hd",
                         "group": row.get("group", "").strip()[:60],
-                        **{k: screens[i].get(k, True) for k in ("control", "choose")},
                     }
                 lib.save(screens=screens)
             elif action == "pair_tv":
                 name = label(d["name"])
                 old = d.get("replace")
-                if old and (old not in screens or television(old)):
-                    raise ValueError("That Google Cast screen no longer exists.")
+                if old and old not in screens:
+                    raise ValueError("That screen no longer exists.")
                 i = tv.approve(d["code"])
                 row = screens.get(old, {})
                 new = {
@@ -355,11 +363,11 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     "playlist": row.get("playlist", ""),
                     "quality": row.get("quality", "hd"),
                     "group": row.get("group", ""),
-                    "control": True,
-                    "choose": True,
+                    "control": row.get("control", True),
+                    "choose": row.get("choose", True),
                 }
                 if old:
-                    # The television inherits everything that the Cast screen had.
+                    # The television inherits everything that the other one had.
                     new["replaces"] = old
                     screens = {
                         i if e == old else e: new if e == old else s
@@ -382,6 +390,11 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                 else:
                     screens[i] = new
                 lib.save(screens=screens)
+                if old:
+                    engine.expire(old)
+                    lib.history.rename(old, i)
+                    if television(old):
+                        await tv.revoke(old)
                 # It connects next. Do not record its first wait as an error.
                 engine.devices[i] = {"name": name, "state": "unavailable"}
             elif action == "tv_access":
@@ -404,7 +417,9 @@ def management(engine, trusted="172.30.32.2", mutex=None, tv=None, studio=None):
                     raise ValueError(
                         "Remove the screen from the schedules before deleting it."
                     )
-                if i in engine.sessions or i in engine.leases or i in engine.retry:
+                # A stop that waits for a lost television does not count. Without
+                # its pairing, the television clears the screen by itself.
+                if i in engine.sessions:
                     raise ValueError("Stop playback before removing the screen.")
                 del screens[i]
                 lib.save(screens=screens, holds=[e for e in cfg["holds"] if e != i])
@@ -498,6 +513,10 @@ def receiver(engine, tv=None):
 
 
 async def main():
+    # As the first process of its container, Python ignores this signal by default.
+    asyncio.get_running_loop().add_signal_handler(
+        signal.SIGTERM, asyncio.current_task().cancel
+    )
     path = Path("/data")
     path.mkdir(exist_ok=True)
     lib = Library(path / "hasscast.db")
@@ -522,7 +541,8 @@ async def main():
             (receiver(engine, tv), 8786),
             (bridge.integration(engine, mutex, key, sender), bridge.PORT),
         ]:
-            runner = web.AppRunner(app, access_log=None)
+            # Open panels must not hold the app for a minute when it stops.
+            runner = web.AppRunner(app, access_log=None, shutdown_timeout=2)
             await runner.setup()
             await web.TCPSite(runner, "0.0.0.0", port).start()
             runners.append(runner)
@@ -544,5 +564,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    with contextlib.suppress(KeyboardInterrupt):
+    with contextlib.suppress(KeyboardInterrupt, asyncio.CancelledError):
         asyncio.run(main())

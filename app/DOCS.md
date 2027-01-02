@@ -1,7 +1,7 @@
 # First steps
 
 1. Start HassCast and turn on **Show in sidebar**. Choose **English** or **Español** at the top of the panel. The choice stays in that browser. Scheduling is off on a new installation.
-2. In **Library**, drop images and videos or press **Upload files**. Images can be JPG, PNG, WebP, AVIF or HEIC, still, up to 20 MB and 32 megapixels. HassCast keeps JPEG versions of up to 3840 × 2160 and 1920 × 1080 and a thumbnail. Transparent areas turn black. Keep your originals somewhere else. For videos see [Videos](#videos).
+2. In **Library**, drop images and videos or press **Upload files**. Images can be JPG, PNG, WebP, AVIF or HEIC, still, up to 20 MB and 32 megapixels. Larger JPG photos are reduced. Colors are converted to sRGB. HassCast keeps JPEG versions of up to 3840 × 2160 and 1920 × 1080 and a thumbnail. Transparent areas turn black. Keep your originals somewhere else. For videos see [Videos](#videos).
 3. In **Playlists**, create a playlist and press the thumbnails to add. Sort them by dragging or with the arrows. An image lasts at least 5 seconds. Start with 15 seconds. An image without its own time uses the general one. Shuffle mixes the order at each start. With **Transition** and **Speed**, choose how the items change. Press the sample to repeat it. **At the end** sets whether the playlist repeats or plays once.
 4. In **Screens → Add Google TV**, pair each TV as explained in [Google TV](#google-tv). Then use the pencil or **Configure several**. Choose a shared playlist or a different one for each screen, set the name and the resolution, and enter the same group name to keep several together. You can save them without a playlist. Saving does not start playback. Removing a screen only deletes its configuration in HassCast.
 5. In **Overview**, press play on a card or use **Control selection**. Check the targets before you confirm. Choosing a shared playlist replaces the one assigned to the selected screens. With the option that uses the one assigned to each screen, they keep their own playlists.
@@ -49,6 +49,10 @@ data:
 
 The local connection is not encrypted. Use a network you trust and do not expose port 8786 to the Internet. Read the [privacy policy](https://github.com/NaturalDevCR/HassCast/blob/main/docs/privacidad.md). Removing the screen in the panel cancels the credential of the TV.
 
+### Replace a TV
+
+Use it when you change the TV, or after you install the app again and it asks for a code. In **Screens**, press **Replace the TV** on the row of the screen and enter the code of the new one. It keeps the name, playlist, group, resolution, permissions, schedules and history, and the entities of Home Assistant with the integration 0.6.0 or later. The previous TV is disconnected. A manual presentation does not start by itself on the new one. A schedule in progress does.
+
 ### Move from Google Cast
 
 HassCast does not send content to Google Cast since version 0.7.0. Screens that used it appear as **Retired** and play nothing. Install the app on the TV, press **Move to Google TV** on the screen and enter the code. The new screen keeps the name, playlist, group and schedules. With integration 0.6.0, it also keeps the entities of Home Assistant.
@@ -95,7 +99,7 @@ The offset in milliseconds compares the expected position in the loop with the f
 You can prepare schedules without sending anything while the general switch is off.
 
 1. Prepare the playlists and save the screens in **Screens**.
-2. In **Schedule → New schedule**, choose a frequency and the playlist. **Weekly** uses the selected start days. **Specific date** applies once. **Default** fills every gap, nights included. Without a default playlist, HassCast stops its presentation when the last schedule ends.
+2. In **Schedule → New schedule**, choose a frequency and the playlist. **Weekly** uses the selected start days. It can have a **first day** and a **last day**, both included, for example for a season. If the last one starts at night, it ends the next morning. **Specific date** applies once. **Default** fills every gap, nights included. Without a default playlist, HassCast stops its presentation when the last schedule ends.
 3. Choose the times in the time zone that the panel shows. HassCast reads it from Home Assistant and waits if it cannot verify it at startup. The end time is excluded. A Friday schedule from 22:00 to 02:00 ends on Saturday. Start and end must differ.
 4. Set the priority from 0 to 100. On each screen, the highest value among the active schedules wins. In a tie, the one that started latest wins, then the newest one. Default playlists are always below any schedule.
 5. Select the screens. **Select group** selects the current members. The list of targets is saved, and you can edit it if the group changes.
@@ -109,6 +113,7 @@ To edit a schedule, press its block in the calendar. You can also pause, enable 
 - To correct a difference by hand, open **Overview → Control selection** and select two or more screens with the same active playlist. **Synchronize with the first selected** copies the position, order and pause of the first one in the visible order. It does not change the targets of the schedules.
 - **Pause**, next and previous affect the current session. If you start or stop by hand while scheduling is on, that screen leaves the schedule until you press **Return to schedule** on its card. This survives a restart. Without a matching schedule, returning stops the manual presentation. Turning scheduling off only stops scheduled sessions.
 - If a connection or a delivery fails, HassCast tries again after 5, 10, 20, 40 and up to 60 seconds. A TV that reconnects resumes at once.
+- The history records each reason once, not every attempt. The card of the screen shows the present one.
 - If a video does not play, the TV tries the compatible version. If that fails too, it shows a still picture and the history records the error.
 
 ## Network and diagnosis
@@ -116,6 +121,7 @@ To edit a schedule, press its block in the calendar. You can also pause, enable 
 - In **Settings**, check the detected IPv4 address. If needed, enter the LAN address of Home Assistant OS. The published port is TCP 8786. If you change it in the Network section of the app, also change the external port in HassCast. Between VLANs, allow the TVs to reach that address and port. Keep the port off the Internet. The panel does not need a published port.
 - The media port accepts paired TVs. Each one has its own credential, cancelled when you remove the screen, and can only download the content of its current presentation. The countdown serves an HLS index and temporary segments with a random address for each screen. The connection is plain HTTP.
 - **Estimated** is what the local clock expects. **Download requested** means that the TV asked for the file. **Confirmed by the TV** means that the app reports that content as playing or paused. No signal checks the physical panel.
+- To restart HassCast by itself if it stops answering, turn on **Watchdog** on the page of the app in Home Assistant.
 - Manual presentations do not restart when the app starts. The recovery of scheduled sessions depends on the general switch, the enabled schedules and the manual exceptions.
 
 ## Updates

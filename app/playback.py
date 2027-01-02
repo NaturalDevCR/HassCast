@@ -165,6 +165,8 @@ class Engine:
         self.zone = None
         self.retry = {}
         self.failures = {}
+        # The reason already in the history, for each screen that fails.
+        self.reasons = {}
         for e in lib.leases():
             if not television(e):
                 lib.lease(e)
@@ -282,8 +284,9 @@ class Engine:
         }
         await asyncio.gather(*(self.refresh(e) for e in ids))
         try:
-            self.ip = await self.player.local_ip()
-        except (ClientError, TimeoutError, ValueError, KeyError):
+            # Without an address for a moment, the last one is still the best guess.
+            self.ip = await self.player.local_ip() or self.ip
+        except (ClientError, TimeoutError, ValueError, KeyError, TypeError):
             return
 
     def event(self, e, kind, detail, item=None):
@@ -433,6 +436,7 @@ class Engine:
         self.retry.pop(e, None)
         self.failures.pop(e, None)
         self.errors.pop(e, None)
+        self.reasons.pop(e, None)
 
     def defer(self, e, message):
         n = self.failures.get(e, 0) + 1
@@ -440,7 +444,10 @@ class Engine:
         self.failures[e] = n
         self.retry[e] = self.monotonic() + delay
         self.errors[e] = f"{message} Next attempt in {delay} s."
-        self.event(e, "error", self.errors[e])
+        # A television that is off all night must not fill the history.
+        if self.reasons.get(e) != message:
+            self.reasons[e] = message
+            self.event(e, "error", self.errors[e])
 
     def expire(self, e):
         self.retire_countdown(e)
@@ -728,7 +735,7 @@ class Engine:
                 session = self.sessions[e]
                 if e in self.temporary and action != "pause":
                     end, previous = self.temporary[e]
-                    if action == "next" and session.playlist.get("sent"):
+                    if action == "next":
                         end = now
                     elif action != "resume":
                         end += session.elapsed(now)
@@ -783,7 +790,7 @@ class Engine:
             ):
                 self.event(e, "error", "The sent content stopped responding.")
                 end = 0
-            elif session and session.paused is not None:
+            elif session and session.paused is not None and end > session.paused:
                 return
             if self.monotonic() < end:
                 live = session and session.playlist.get("live")

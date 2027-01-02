@@ -5,7 +5,7 @@ import pytest
 from bridge import summary
 from house import private_host
 from library import Library, render
-from PIL import Image
+from PIL import Image, ImageCms
 from playback import Engine, Timeline
 from server import management, receiver
 
@@ -201,3 +201,71 @@ async def test_cast_screens_wait_for_the_app(tmp_path):
     assert engine.snapshot()["status"][old]["mode"] == "stopped"
     assert old not in summary(engine)["screens"]
     lib.db.close()
+
+
+def test_photos_from_phones():
+    """A second embedded picture, large sensors and wide colours are common."""
+    buf = io.BytesIO()
+    Image.new("RGB", (800, 600), "red").save(
+        buf, "MPO", save_all=True, append_images=[Image.new("RGB", (80, 60), "blue")]
+    )
+    with Image.open(io.BytesIO(render(buf.getvalue())[0])) as image:
+        assert image.size == (800, 600)
+        assert image.getpixel((9, 9))[0] > 200
+    buf = io.BytesIO()
+    Image.new("RGB", (8064, 6048), "red").save(buf, "JPEG")
+    with Image.open(io.BytesIO(render(buf.getvalue())[0])) as image:
+        assert image.size == (2880, 2160)
+    buf = io.BytesIO()
+    frames = [Image.new("RGB", (80, 60), c) for c in ("red", "blue")]
+    frames[0].save(buf, "WEBP", save_all=True, append_images=frames[1:])
+    with pytest.raises(ValueError, match="still"):
+        render(buf.getvalue())
+
+
+def test_colours_become_srgb():
+    def centre(profile):
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), (200, 60, 60)).save(
+            buf, "JPEG", quality=95, icc_profile=profile
+        )
+        with Image.open(io.BytesIO(render(buf.getvalue())[0])) as image:
+            assert "icc_profile" not in image.info
+            return image.getpixel((30, 30))
+
+    plain = centre(b"")
+    # LAB has other channels, so this profile does not describe the picture.
+    lab = ImageCms.ImageCmsProfile(ImageCms.createProfile("LAB")).tobytes()
+    assert centre(lab) == centre(b"damaged") == plain
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    assert max(abs(a - b) for a, b in zip(centre(srgb), plain, strict=True)) <= 3
+    # The same profile with the red and green primaries exchanged.
+    data = bytearray(srgb)
+    tags = {bytes(data[k : k + 4]): k for k in range(132, 132 + 12 * data[131], 12)}
+    red, green = tags[b"rXYZ"] + 4, tags[b"gXYZ"] + 4
+    data[red : red + 8], data[green : green + 8] = (
+        data[green : green + 8],
+        data[red : red + 8],
+    )
+    r, g, _ = centre(bytes(data))
+    assert g > 180 and r < 90
+
+
+async def test_pictures_stay_in_the_browser(engine, aiohttp_client):
+    client = await prepare(engine, aiohttp_client)
+    i, row = next(iter(engine.lib.images.items()))
+    r = await client.get(f"/image/{i}/thumb?v={row['rev']}")
+    assert "immutable" in r.headers["Cache-Control"]
+    for path in (f"/image/{i}/thumb", f"/image/{i}/thumb?v=old", "/state"):
+        r = await client.get(path)
+        assert r.headers["Cache-Control"] == "no-store"
+
+
+async def test_a_lost_address_is_remembered(engine):
+    async def nothing():
+        return ""
+
+    base = engine.base
+    engine.player.local_ip = nothing
+    await engine.discover()
+    assert base and engine.base == base

@@ -21,6 +21,16 @@ class Window:
         return (self.rule, self.playlist, self.start)
 
 
+def calendar(value):
+    try:
+        day = date.fromisoformat(value)
+        if day.year < 1970 or day.year > 9998:
+            raise ValueError
+    except ValueError:
+        raise ValueError("Select a valid date.") from None
+    return day.isoformat()
+
+
 def validate(d, cfg):
     i = d.get("id")
     if i and i not in cfg["rules"]:
@@ -66,15 +76,24 @@ def validate(d, cfg):
         ):
             raise ValueError("Choose at least one weekday.")
         rule["days"] = sorted(set(days))
+        for field in ("since", "until"):
+            if d.get(field):
+                rule[field] = calendar(d[field])
+        if rule.get("since", "") > rule.get("until", "9999"):
+            raise ValueError("The last day must not be before the first one.")
     else:
-        try:
-            day = date.fromisoformat(d["date"])
-            if day.year < 1970 or day.year > 9998:
-                raise ValueError
-        except ValueError:
-            raise ValueError("Select a valid date.") from None
-        rule["date"] = day.isoformat()
+        rule["date"] = calendar(d["date"])
     return rule
+
+
+def starts(rule, day):
+    """Whether a rule begins on this day. An overnight one ends on the next."""
+    iso = day.isoformat()
+    if rule["kind"] == "date":
+        return iso == rule["date"]
+    return day.weekday() in rule["days"] and rule.get("since", "") <= iso <= rule.get(
+        "until", "9999"
+    )
 
 
 def resolve(rules, zone: ZoneInfo, wall: float):
@@ -93,9 +112,7 @@ def resolve(rules, zone: ZoneInfo, wall: float):
             overnight = finish < begin
             start = end = 0
             for day in (today, today - timedelta(days=1)):
-                if r["kind"] == "weekly" and day.weekday() not in r["days"]:
-                    continue
-                if r["kind"] == "date" and day.isoformat() != r["date"]:
+                if not starts(r, day):
                     continue
                 start = datetime.combine(day, begin, zone).timestamp()
                 end = datetime.combine(

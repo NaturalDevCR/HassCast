@@ -9,10 +9,12 @@ from pathlib import Path
 
 import pillow_heif
 from monitor import History
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 pillow_heif.register_heif_opener()
 FORMATS = ["JPEG", "PNG", "WEBP", "AVIF", "HEIF"]
+# Phones add more pictures to these files, such as a depth map. The first one counts.
+STILL = ("JPEG", "MPO", "HEIF")
 
 
 def uid():
@@ -49,21 +51,39 @@ def transition(d):
     return dict(type=d["type"], duration=d["duration"])
 
 
+def standard(img, profile):
+    """Televisions expect sRGB. Other colours look washed out without this."""
+    if not profile or img.mode not in ("RGB", "CMYK", "L"):
+        return img
+    try:
+        return ImageCms.profileToProfile(
+            img,
+            ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+            ImageCms.createProfile("sRGB"),
+            outputMode="RGB",
+        )
+    except (ImageCms.PyCMSError, OSError, ValueError, TypeError):
+        # A damaged or unsuitable profile. Show the numbers as they are.
+        return img
+
+
 def render(data):
     try:
         with Image.open(io.BytesIO(data), formats=FORMATS) as src:
-            if src.width * src.height > 32_000_000 or getattr(
-                src, "is_animated", False
+            # A JPEG opens at a fraction of its size, so large sensors fit too.
+            src.draft("RGB", (3840, 2160))
+            if src.width * src.height > 32_000_000 or (
+                src.format not in STILL and getattr(src, "is_animated", False)
             ):
                 raise ValueError("Use a still image of up to 32 megapixels.")
-            src.draft("RGB", (3840, 2160))
+            profile = src.info.get("icc_profile")
             img = ImageOps.exif_transpose(src)
             if img.has_transparency_data:
                 bg = Image.new("RGB", img.size)
                 img = img.convert("RGBA")
                 bg.paste(img, mask=img.getchannel("A"))
                 img = bg
-            img = img.convert("RGB")
+            img = standard(img, profile).convert("RGB")
             img.info.clear()
             out = []
             for size in [(3840, 2160), (1920, 1080), (560, 315)]:
@@ -268,6 +288,11 @@ class Library:
         self.progress.pop(i, None)
         self.upload("", "", files, i, video=True)
         return json.loads(row[0]).get("join")
+
+    def sources(self):
+        """Files that wait for their conversion."""
+        rows = self.db.execute("SELECT source FROM videos WHERE source!=''")
+        return {source for (source,) in rows}
 
     def fail_video(self, i, error):
         with self.db:

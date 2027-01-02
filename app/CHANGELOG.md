@@ -1,3 +1,29 @@
+## 0.8.0
+
+New
+
+- **Replace the TV** in **Screens**, for a new TV or after installing the app again. The screen keeps its playlist, group, permissions, schedules, history and Home Assistant entities.
+- Weekly schedules accept a **first day** and a **last day**, for a season or a campaign.
+- Search by name in the library and when adding items to a playlist.
+- Home Assistant shows the picture of what is playing and the thumbnails of the library. Needs integration 0.7.0.
+- The **Watchdog** option of the app restarts HassCast if it stops answering.
+
+Fixes
+
+- An uploaded video that was waiting for its conversion no longer fails when the app restarts.
+- The app closes at once when it stops, restarts or updates. Before, Supervisor had to force it after a wait.
+- A screen whose TV is lost or broken can be removed.
+- Photos from phones that include a second picture, such as a depth map, are accepted. So are JPG photos of more than 32 megapixels, which are reduced. Photos with wide colors keep their look.
+- The panel does not download the thumbnails again or redraw the page for changes that it does not show.
+- A TV that is off no longer fills the history with the same error.
+- Content from Home Assistant is not lost when several screens receive different content at once. Saving to the library something that a screen is showing does not interrupt it.
+- **Next** ends temporary content, also when it is paused.
+- Editing a screen that came from Google Cast no longer loses the link to its Home Assistant entities.
+- A broken link in the media folder no longer hides the rest of the folder.
+- A momentary lack of network information in Home Assistant does not stop the screens.
+
+The TV app stays at 1.1.0 and needs no update.
+
 ## 0.7.1
 
 - Fixes the **Move to Google TV** button on the cards of retired screens. Its label no longer spills out of a round button.

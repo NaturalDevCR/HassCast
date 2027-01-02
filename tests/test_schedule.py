@@ -349,3 +349,28 @@ async def test_timed_out_show_retries_current_slide(setup):
     await e.tick(A)
     assert len(e.player.calls) == 1 and not e.failures
     assert e.tickets[e.last[A]].image == e.sessions[A].current(e.monotonic())[1]
+
+
+def test_weekly_rules_for_a_season(tmp_path):
+    days = list(range(7))
+    season = rule(
+        days=days, start="22:00", end="02:00", since="2026-12-20", until="2026-12-27"
+    )
+    for moment, active in (
+        ("19T23:00", False),
+        ("20T01:00", False),
+        ("20T23:00", True),
+        ("27T23:00", True),
+        # The last night ends on the next day.
+        ("28T01:00", True),
+        ("28T23:00", False),
+    ):
+        assert bool(resolve({"r": season}, ZONE, at(moment))) is active, moment
+    cfg = dict(rules={}, screens={A: {}, B: {}}, lists={"uno": {}})
+    saved = validate({**season, "id": ""}, cfg)
+    assert (saved["since"], saved["until"]) == ("2026-12-20", "2026-12-27")
+    open_ended = validate({**season, "id": "", "since": "", "until": None}, cfg)
+    assert "since" not in open_ended and "until" not in open_ended
+    for bad in (dict(since="2026-12-28"), dict(until="soon")):
+        with pytest.raises(ValueError):
+            validate({**season, "id": "", **bad}, cfg)

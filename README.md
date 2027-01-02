@@ -49,7 +49,7 @@ HassCast works on the local network and uses no paid or cloud services.
 
 ## Scope
 
-HassCast includes a library with categories, looping playlists, previews, groups, weekly and dated schedules, priorities, default playlists, temporary content, synchronization and automatic recovery. Scheduling starts turned off. Read the [guide to schedules and recovery](app/DOCS.md#weekly-schedule) before turning it on.
+HassCast includes a library with categories, looping playlists, previews, groups, weekly, seasonal and dated schedules, priorities, default playlists, temporary content, synchronization and automatic recovery. Scheduling starts turned off. Read the [guide to schedules and recovery](app/DOCS.md#weekly-schedule) before turning it on.
 
 ![Sample schedule with simulated TVs](docs/schedule.png)
 

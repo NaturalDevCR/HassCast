@@ -67,6 +67,14 @@ class History:
             )
             self.version += change.rowcount
 
+    def rename(self, old, new):
+        """A television takes the place of another, with its past."""
+        with self.db:
+            self.db.execute("UPDATE events SET screen=? WHERE screen=?", (new, old))
+        self.last.pop(old, None)
+        self.last.pop(new, None)
+        self.version += 1
+
     def last_error(self, e):
         if e not in self.last:
             row = self.db.execute(

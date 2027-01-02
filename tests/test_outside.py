@@ -266,3 +266,40 @@ async def test_import_joins_a_playlist_when_ready(sender):
     body = await sender.send([], to="library", url=f"{LOCAL}/files/foto.jpg")
     assert body["ready"] and e.lib.images[body["id"]]["name"] == "foto"
     await sender.send([], 400, to="library", url=f"{LOCAL}/live")
+
+
+async def test_next_ends_paused_content(sender):
+    e = sender.engine
+    await sender.send([A], path="clips/plain.mp4", loop=True)
+    await e.control(dict(command="pause", targets=[A]))
+    await e.control(dict(command="next", targets=[A]))
+    assert A not in e.temporary and A not in e.sessions
+
+
+async def test_a_finished_job_does_not_forget_the_next(sender):
+    """One screen waits for its turn while the work of another ends."""
+    e = sender.engine
+    async with sender.outside.mutex:
+        task = asyncio.create_task(sender.send([A], path="foto.jpg"))
+        await until(lambda: e.lib.sent)
+        sender.outside.clean()
+        assert e.lib.sent
+    await task
+    assert A in e.temporary
+    await e.control(dict(command="stop", targets=[A]))
+    sender.outside.clean()
+    assert not e.lib.sent
+
+
+async def test_saving_what_a_screen_shows_keeps_its_file(sender):
+    e = sender.engine
+    url = f"{LOCAL}/files/clips/plain.mp4"
+    await sender.send([A], url=url, loop=True)
+    i = e.sessions[A].playlist["items"][0]["id"]
+    file = e.lib.sent[i]["media"]["variants"]["original"]["file"]
+    await sender.send([], to="library", url=url)
+    await settle(sender.studio)
+    assert (sender.outside.folder / file).exists()
+    await e.control(dict(command="stop", targets=[A]))
+    await sender.send([], to="library", url=f"{LOCAL}/files/foto.jpg")
+    assert not list(sender.studio.parts.iterdir())

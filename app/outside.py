@@ -126,6 +126,8 @@ class Outside:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.encoding = asyncio.Lock()
         self.jobs = set()
+        # Prepared content that no screen shows yet.
+        self.fresh = set()
         for f in [*self.folder.glob("once-*"), *self.folder.glob("*.part")]:
             f.unlink(missing_ok=True)
 
@@ -184,6 +186,7 @@ class Outside:
         def waiting():
             return [e for e in targets if self.engine.preparing.get(e) is token]
 
+        i = None
         try:
             i = await self.prepare(d, targets, waiting)
             async with self.mutex:
@@ -196,6 +199,7 @@ class Outside:
         finally:
             for e in waiting():
                 del self.engine.preparing[e]
+            self.fresh.discard(i)
             self.clean()
 
     def require(self, targets, i):
@@ -204,16 +208,20 @@ class Outside:
         ):
             raise ValueError("Update the HassCast app on the TV to watch videos.")
 
-    def clean(self):
-        """Forget what no screen shows. Keep the latest conversions for next time."""
-        used = self.engine.assets()
-        for i in self.lib.sent.keys() - used:
-            del self.lib.sent[i]
-        files = {
+    def files(self):
+        """What the televisions may be reading."""
+        return {
             v["file"]
             for row in self.lib.sent.values()
             for v in row.get("media", {}).get("variants", {}).values()
         }
+
+    def clean(self):
+        """Forget what no screen shows. Keep the latest conversions for next time."""
+        used = self.engine.assets() | self.fresh
+        for i in self.lib.sent.keys() - used:
+            del self.lib.sent[i]
+        files = self.files()
         rest = []
         for f in self.folder.iterdir():
             if str(f) in files or f.suffix == ".part" or self.engine.preparing:
@@ -286,6 +294,7 @@ class Outside:
     def add(self, d, name, **row):
         i = uid()
         self.lib.sent[i] = dict(name=name, rev=uid(), uri=d.get("uri", ""), **row)
+        self.fresh.add(i)
         return i
 
     async def fetch(self, url, waiting=None):
@@ -373,8 +382,11 @@ class Outside:
     async def store(self, d):
         """Keep the content in the library. Return its identifier."""
         join = d.get("playlist") or ""
-        if join and join not in self.lib.config["lists"]:
-            raise ValueError("Unknown playlist.")
+        if join:
+            if join not in self.lib.config["lists"]:
+                raise ValueError("Unknown playlist.")
+            if len(self.lib.config["lists"][join]["items"]) >= 500:
+                raise ValueError("That playlist already has 500 items.")
         category = d.get("category") or ""
         name = label(d["name"]) if d.get("name") else ""
         if d.get("path"):
@@ -383,8 +395,12 @@ class Outside:
         if kind:
             raise ValueError("A stream cannot be saved in the library.")
         # The copy moves to the folder of uploads, which deletes it once converted.
+        # A screen that shows the same file keeps its own name for it.
         part = self.studio.parts / uid()
-        path.rename(part)
+        if str(path) in self.files():
+            part.hardlink_to(path)
+        else:
+            path.rename(part)
         try:
             name = name or unquote(PurePosixPath(urlsplit(url).path).stem)[:100]
             return await self.studio.ingest(

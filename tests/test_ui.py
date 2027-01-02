@@ -49,6 +49,27 @@ async def test_interface(tmp_path, width, aiohttp_server):
             ]
         )
         await page.locator(".photo").nth(1).wait_for()
+        await page.locator("#search").fill("SLÍDE2")
+        assert await page.locator(".photo:visible").count() == 1
+        # New content arrives while someone types. The search and its focus stay.
+        engine.lib.upload("Other", "", [b"x"] * 3)
+        await page.locator(".photo").nth(2).wait_for(state="attached")
+        assert await page.locator(".photo:visible").count() == 1
+        assert await page.evaluate("document.activeElement.id") == "search"
+        await page.locator("#search").fill("nothing")
+        await page.get_by_text("Nothing matches this search.").wait_for()
+        await snap("search")
+        await page.locator("#search").fill("")
+        assert await page.locator(".photo:visible").count() == 3
+        other = next(i for i, x in engine.lib.images.items() if x["name"] == "Other")
+        engine.lib.edit(dict(action="delete_image", id=other))
+        await page.locator(".photo").nth(2).wait_for(state="detached")
+        # What the page does not show must not draw it again.
+        await page.evaluate("document.querySelector('.photos').mark = 1")
+        await engine.discover()
+        engine.observed["tv:reception"] = 5
+        await asyncio.sleep(1.5)
+        assert await page.evaluate("document.querySelector('.photos').mark") == 1
         await press("Playlists")
         await press("New playlist")
         await page.locator("[name=name]").fill("Welcome loop")
@@ -157,13 +178,18 @@ async def test_interface(tmp_path, width, aiohttp_server):
         for check in await page.locator("[name=targets]").all():
             await check.check()
         await page.locator("[name=enabled]").check()
+        await page.locator("[name=since]").fill("2026-12-30")
+        await page.locator("[name=until]").fill("2027-01-05")
         await snap("rule")
         await press("Save schedule")
         await page.locator("#modal").wait_for(state="hidden")
         assert not engine.lib.config["automatic"] and not engine.player.calls
-        assert await page.locator(".slot").count() == 5
+        # Wednesday to Friday of this week, Monday and Tuesday of the next one.
+        assert await page.locator(".slot").count() == 3
+        await page.get_by_text("from 2026-12-30 until 2027-01-05").wait_for()
         await snap("schedule")
         await press("Next week")
+        assert await page.locator(".slot").count() == 2
         await press("Today")
         await press("Edit schedule")
         await page.locator("[name=kind]").select_option("date")
@@ -250,6 +276,16 @@ async def test_google_tv(tmp_path, width, aiohttp_server):
         row = engine.lib.config["screens"][screen]
         assert row["control"] is True and row["choose"] is False
         await snap("tv-screens")
+        await press("Replace the TV")
+        assert await page.locator("[name=name]").input_value() == "Reception"
+        await page.locator("[name=code]").fill(hub.request("New TV")["code"])
+        await snap("tv-replace")
+        await press("Pair")
+        await page.locator("#modal").wait_for(state="hidden")
+        await page.get_by_text("Google TV · New TV").wait_for()
+        new = next(iter(engine.lib.config["screens"]))
+        assert new != screen and list(lib.televisions) == [new]
+        assert engine.lib.config["screens"][new]["choose"] is False
         await press("Edit")
         await press("Save selection")
         await page.locator("#modal").wait_for(state="hidden")

@@ -128,6 +128,7 @@ let data,
   page = 0,
   category = "",
   group = "",
+  search = "",
   timer,
   previewTimer,
   replacing = "";
@@ -143,6 +144,18 @@ function toast(msg) {
 modal.onclose = () => {
   const node = $("#toast");
   if (node) document.body.append(node);
+};
+// What each page draws. Times and counters change all the time, and drawing the
+// page again for them would close its menus and move the focus.
+const visible = (d) => {
+  if (!d) return "";
+  const { status, devices, history_version, ...rest } = d;
+  if (page === 2) return JSON.stringify(d.images);
+  if ([3, 4, 5].includes(page)) return JSON.stringify(rest);
+  const rows = entries(status).map(
+    ([e, { checked, video, offset_ms, retries, last_error, ...s }]) => [e, s],
+  );
+  return JSON.stringify([rest, devices, rows]);
 };
 function update(d) {
   if (JSON.stringify(data) === JSON.stringify(d)) return;
@@ -177,6 +190,7 @@ function update(d) {
     )
       return;
   }
+  if (page !== 6 && page !== 7 && visible(old) === visible(d)) return;
   draw();
 }
 async function api(path, body) {
@@ -351,7 +365,7 @@ function screens() {
           .map(([e, s]) =>
             !isTv(e)
               ? `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small></div></div><div class="tools">${retired(e)}</div></article>`
-              : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || t("No group"))}</span><b>${esc(data.lists[s.playlist]?.name || t("No playlist"))}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", t("Remote permissions"), e) + ib("assign", "pencil", t("Edit"), e) + ib("remove", "trash-2", t("Remove"), e)}</div></article>`,
+              : `<article class="row line"><div class="name">${icon("tv")}<div><b>${esc(s.name)}</b><small>${esc(origin(e))}</small>${access(e)}</div></div>${status(e)}<span>${esc(s.group || t("No group"))}</span><b>${esc(data.lists[s.playlist]?.name || t("No playlist"))}</b><div class="tools">${ib("tv_access", s.control === false || s.choose === false ? "lock" : "lock-open", t("Remote permissions"), e) + ib("assign", "pencil", t("Edit"), e) + ib("pair_tv", "refresh-cw", t("Replace the TV"), e) + ib("remove", "trash-2", t("Remove"), e)}</div></article>`,
           )
           .join("")
       : empty(
@@ -395,6 +409,8 @@ function library() {
     ),
   ];
   if (!cats.includes(category)) category = "";
+  const total = keys(data.images).length;
+  if (total < 2) search = "";
   return (
     head(
       t("Library"),
@@ -403,15 +419,37 @@ function library() {
         btn("upload", "cloud-upload", t("Upload files"), "", "primary"),
     ) +
     `<button id="drop" data-act="upload">${icon("cloud-upload")} ${t("Drop images and videos here")} <small>${t("JPG, PNG, WebP, AVIF or HEIC up to 20 MB · MP4, MOV, MKV, WebM, AVI and more up to 4 GB")}</small></button>
- ${cats.length ? `<select id="category" aria-label="${t("Category")}">${opt("", t("All categories"), category) + cats.map((c) => opt(c, c, category)).join("")}</select>` : ""}
+ <div class="filters">${total > 1 ? `<input type="search" id="search" value="${esc(search)}" placeholder="${t("Search by name")}" aria-label="${t("Search by name")}">` : ""}
+ ${cats.length ? `<select id="category" aria-label="${t("Category")}">${opt("", t("All categories"), category) + cats.map((c) => opt(c, c, category)).join("")}</select>` : ""}</div>
  <div class="grid photos">${val(data.images)
    .filter((i) => !category || category === i.category)
    .map(
      (i) =>
-       `<article><button class="photo" data-act="view" data-id="${i.id}">${img(i.id)}${mark(i)}</button><b>${esc(i.name)}</b><small>${esc(i.category || t("No category"))}</small>${condition(i)}<div class="tools">${ib("edit_image", "pencil", t("Edit"), i.id)}${i.video?.pending ? ib("cancel_video", "x", t("Cancel preparation"), i.id) : ib("replace", "refresh-cw", t("Replace"), i.id) + ib("delete_image", "trash-2", t("Delete"), i.id)}</div></article>`,
+       `<article data-name="${esc(i.name)}"><button class="photo" data-act="view" data-id="${i.id}">${img(i.id)}${mark(i)}</button><b>${esc(i.name)}</b><small>${esc(i.category || t("No category"))}</small>${condition(i)}<div class="tools">${ib("edit_image", "pencil", t("Edit"), i.id)}${i.video?.pending ? ib("cancel_video", "x", t("Cancel preparation"), i.id) : ib("replace", "refresh-cw", t("Replace"), i.id) + ib("delete_image", "trash-2", t("Delete"), i.id)}</div></article>`,
    )
-   .join("")}</div>`
+   .join("")}</div><p id="nothing" hidden>${t("Nothing matches this search.")}</p>`
   );
+}
+// Without case or accents, so "montana" finds "Montaña".
+const plain = (s) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+function filter(nodes, text) {
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  let found = 0;
+  for (const node of nodes) {
+    const name = plain(node.dataset.name);
+    node.hidden = !words.every((word) => name.includes(word));
+    found += !node.hidden;
+  }
+  return found;
+}
+function searchLibrary() {
+  const nodes = all(".photos [data-name]");
+  const found = filter(nodes, search);
+  $("#nothing").hidden = !nodes.length || !!found;
 }
 function playlists() {
   return (
@@ -473,7 +511,11 @@ function calendar() {
     for (const r of val(data.rules)) {
       if (r.kind === "default") continue;
       const applies = (date, n) =>
-        r.kind === "date" ? r.date === iso(date) : r.days.includes(n);
+        r.kind === "date"
+          ? r.date === iso(date)
+          : r.days.includes(n) &&
+            iso(date) >= (r.since || "") &&
+            iso(date) <= (r.until || "9999");
       const overnight = r.end < r.start;
       if (overnight && r.end !== "00:00" && applies(at - dayMs, (i + 6) % 7))
         slots.push({ r, from: "00:00", to: r.end });
@@ -488,6 +530,9 @@ function calendar() {
   });
   return `<article class="calendar"><div class="row"><h2>${dateLabel(monday)} – ${dateLabel(monday + 6 * dayMs)}${new Date(monday).getUTCFullYear() === new Date(monday + 6 * dayMs).getUTCFullYear() ? " · " + new Date(monday).getUTCFullYear() : ""}</h2><div class="tools">${ib("week", "chevron-left", t("Previous week"), "-1")}${btn("week", "calendar-days", t("Today"), "0", "ghost")}${ib("week", "chevron-right", t("Next week"), "1")}</div></div><div class="week">${dates.join("")}</div></article>`;
 }
+const season = (r) =>
+  (r.since ? t(" from {}", r.since) : "") +
+  (r.until ? t(" until {}", r.until) : "");
 function planner() {
   const rules = val(data.rules),
     active = rules.filter((r) => r.enabled);
@@ -515,7 +560,7 @@ function planner() {
                 ? t("Outside scheduled hours")
                 : (r.kind === "date"
                     ? r.date
-                    : r.days.map((n) => days[n]).join(", ")) +
+                    : r.days.map((n) => days[n]).join(", ") + season(r)) +
                   " · " +
                   r.start +
                   " – " +
@@ -573,7 +618,8 @@ function ruleEditor(id) {
  <label>${t("Schedule name")}<input name="name" required maxlength="100" placeholder="${t("E.g. Breakfast")}" value="${esc(r.name)}"></label>
  <div class="fields"><label>${t("Frequency")}<select name="kind">${opt("weekly", t("Weekly"), r.kind) + opt("date", t("Specific date"), r.kind) + opt("default", t("Default"), r.kind)}</select></label>
  <label>Playlist<select required name="playlist">${listOpts(r.playlist, t("Choose a playlist"))}</select></label></div>
- <div id="weekly"><b>${t("Start days")}</b><div class="dayPicker">${days.map((day, i) => `<label><input type="checkbox" name="days" value="${i}" ${r.days?.includes(i) ? "checked" : ""}><span>${day}</span></label>`).join("")}</div></div>
+ <div id="weekly"><b>${t("Start days")}</b><div class="dayPicker">${days.map((day, i) => `<label><input type="checkbox" name="days" value="${i}" ${r.days?.includes(i) ? "checked" : ""}><span>${day}</span></label>`).join("")}</div>
+ <div class="fields"><label>${t("First day (optional)")}<input type="date" name="since" value="${r.since || ""}"></label><label>${t("Last day (optional)")}<input type="date" name="until" value="${r.until || ""}"></label></div></div>
  <label id="specific">${t("Start date")}<input type="date" name="date" value="${r.date || data.today || ""}" required></label>
  <div class="fields" id="times"><label>${t("Start")}<input type="time" name="start" value="${r.start || "08:00"}" required></label><label>${t("End")}<input type="time" name="end" value="${r.end || "18:00"}" required></label></div>
  <small id="scheduleHint"></small>
@@ -1019,6 +1065,8 @@ function settings() {
 }
 function draw() {
   endPreview();
+  const typing = document.activeElement?.id === "search";
+  const caret = typing && document.activeElement.selectionStart;
   $("nav").innerHTML = [0, 1, 2, 3, 4, 6, 7, 5]
     .map((k) => {
       const [n, i] = pages[k];
@@ -1035,6 +1083,13 @@ function draw() {
     monitoring,
     yearPage,
   ][page]();
+  if (page === 2) {
+    searchLibrary();
+    if (typing && $("#search")) {
+      $("#search").focus();
+      $("#search").setSelectionRange(caret, caret);
+    }
+  }
   if (page === 5) storage();
   if (page === 6) logRows();
   if (page === 7) setupYear();
@@ -1180,13 +1235,18 @@ function transit({ type, duration }, below, above) {
   above.animate(frames, time);
 }
 function pairTv(old) {
-  const s = data.screens[old];
+  const s = data.screens[old],
+    swap = s && isTv(old);
   form(
-    s ? t("Move to Google TV") : t("Add Google TV"),
+    swap
+      ? t("Replace the TV")
+      : s
+        ? t("Move to Google TV")
+        : t("Add Google TV"),
     `<p>${t("Open HassCast on the TV. Enter the 6-digit code that appears on its screen.")}</p>
  <label>${t("Code")}<input name="code" required inputmode="numeric" autocomplete="off" pattern="[0-9 ]{6,7}" title="${t("6 digits")}" placeholder="000 000"></label>
  <label>${t("Screen name")}<input name="name" required maxlength="100" placeholder="${t("Reception")}" value="${esc(s?.name)}"></label>
- <small>${s ? t("It keeps the playlist, group and schedules of the previous screen.") : t("Pairing does not start playback.")}</small>`,
+ <small>${swap ? t("Use it for a new TV, or after installing the app again. It keeps the playlist, group, permissions and schedules, and disconnects the previous TV.") : s ? t("It keeps the playlist, group and schedules of the previous screen.") : t("Pairing does not start playback.")}</small>`,
     async (d) => {
       await cmd({
         action: "pair_tv",
@@ -1278,11 +1338,12 @@ function editor(id, copy) {
  <button type="button" id="transition" class="transition" aria-label="${t("Watch the transition")}"></button>
  <small>${t("Press the sample to repeat it. This is how the TV shows it.")}</small>
  <p>${t("Press to add. Drag to sort. An image without its own time uses the general one. A video lasts its own length, unless you choose a loop.")}</p>
+ ${keys(data.images).length > 8 ? `<input type="search" id="find" placeholder="${t("Search by name")}" aria-label="${t("Search by name")}">` : ""}
  <div class="picker">${val(data.images)
    .filter(usable)
    .map(
      (i) =>
-       `<button type="button" data-add="${i.id}" title="${esc(i.name)}">${img(i.id)}${mark(i)}${icon("plus")}</button>`,
+       `<button type="button" data-add="${i.id}" data-name="${esc(i.name)}" title="${esc(i.name)}">${img(i.id)}${mark(i)}${icon("plus")}</button>`,
    )
    .join("")}</div>
  <div id="sequence"></div>`,
@@ -1330,7 +1391,11 @@ function editor(id, copy) {
       list();
     }
   }
+  f.onkeydown = (e) => {
+    if (e.target.id === "find" && e.key === "Enter") e.preventDefault();
+  };
   f.oninput = (e) => {
+    if (e.target.id === "find") filter(all("[data-add]"), e.target.value);
     const row = e.target.closest(".track");
     if (!row) return;
     const x = items[row.dataset.pos];
@@ -1507,7 +1572,7 @@ async function browse(path = "") {
            : `<label class="pick"><input type="checkbox" name="file" value="${esc(x.path)}"><span>${esc(x.name)}<small>${bytes(x.size)}</small></span></label>`,
        )
        .join("") || t("<p>This folder has no images or videos.</p>")
-   }</div>`,
+   }</div>${r.more ? `<p class="warn">${t("{} more are not listed. Use smaller folders.", r.more)}</p>` : ""}`,
     async () => {
       const chosen = new FormData(f).getAll("file");
       if (!chosen.length) throw Error(t("Choose at least one file."));
@@ -1528,6 +1593,11 @@ document.ondrop = (e) => {
     replacing = "";
     upload(e.dataTransfer.files);
   }
+};
+document.oninput = (e) => {
+  if (e.target.id !== "search") return;
+  search = e.target.value;
+  searchLibrary();
 };
 document.onchange = (e) => {
   if (["hScreen", "hKind"].includes(e.target.id)) {
